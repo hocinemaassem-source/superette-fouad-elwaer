@@ -284,7 +284,7 @@ export function StaffReadOnlyListView({
         <button
           type="button"
           onClick={onQuickAdd}
-          className="min-h-[44px] px-3.5 rounded-xl bg-emerald-600 text-white font-bold text-xs inline-flex items-center gap-1.5"
+          className="min-h-[48px] px-4 rounded-xl bg-emerald-600 text-white font-bold text-xs inline-flex items-center gap-1.5"
         >
           <PlusCircle className="w-4 h-4" aria-hidden="true" />
           <span>إضافة</span>

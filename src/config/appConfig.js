@@ -6,7 +6,8 @@ export const APP_CONFIG = {
   APP_SUBTITLE: 'نظام إدارة السوبيرات والمتابعة عن بُعد',
   CURRENCY: 'دج',
   LOCALE: 'ar-DZ',
-  MAX_LOGO_BYTES: 100 * 1024, // 100 KB max Base64 payload
+  MAX_LOGO_BYTES: 100 * 1024, // 100 KB max raw image payload
+  MAX_LOGO_BASE64_LENGTH: 140000, // Base64 string ceiling matching firestore.rules
   LOGO_MAX_DIMENSION: 256,
 };
 

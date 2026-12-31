@@ -3,6 +3,7 @@ import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
 
 const ToastContext = createContext({
   showToast: () => {},
+  dismiss: () => {},
 });
 
 const STYLES = {
@@ -69,7 +70,7 @@ export function ToastProvider({ children }) {
               type="button"
               onClick={dismiss}
               aria-label="إغلاق الإشعار"
-              className="min-w-[44px] min-h-[44px] -my-2 -me-2 rounded-xl flex items-center justify-center hover:bg-white/15 transition"
+              className="min-w-[48px] min-h-[48px] -my-2 -me-2 rounded-xl flex items-center justify-center hover:bg-white/15 transition"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>

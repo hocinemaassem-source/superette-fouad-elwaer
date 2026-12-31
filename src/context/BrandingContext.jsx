@@ -25,7 +25,7 @@ function isSafeImageDataUrl(value) {
   return (
     typeof value === 'string' &&
     value.startsWith('data:image/') &&
-    value.length <= APP_CONFIG.MAX_LOGO_BYTES * 1.4
+    value.length <= APP_CONFIG.MAX_LOGO_BASE64_LENGTH
   );
 }
 

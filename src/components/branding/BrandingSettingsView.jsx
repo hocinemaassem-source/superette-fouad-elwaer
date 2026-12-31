@@ -1,8 +1,9 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Upload, RotateCcw, Save } from 'lucide-react';
 import { StoreLogo } from '../StoreLogo';
 import { useBranding } from '../../context/BrandingContext';
 import { useToast } from '../ui/ToastContext';
+import { CardSkeleton } from '../ui/LoadingSkeleton';
 import { APP_CONFIG } from '../../config/appConfig';
 
 /**
@@ -33,12 +34,12 @@ function compressImageToBase64(file) {
           dataUrl = canvas.toDataURL('image/jpeg', quality);
         }
 
-        while (dataUrl.length > APP_CONFIG.MAX_LOGO_BYTES * 1.33 && quality > 0.3) {
+        while (dataUrl.length > APP_CONFIG.MAX_LOGO_BASE64_LENGTH && quality > 0.3) {
           quality -= 0.12;
           dataUrl = canvas.toDataURL('image/jpeg', quality);
         }
 
-        if (dataUrl.length > APP_CONFIG.MAX_LOGO_BYTES * 1.37) {
+        if (dataUrl.length > APP_CONFIG.MAX_LOGO_BASE64_LENGTH) {
           reject(new Error('حجم الصورة ما يزال أكبر من 100 كيلوبايت بعد الضغط.'));
           return;
         }
@@ -51,13 +52,25 @@ function compressImageToBase64(file) {
 }
 
 export function BrandingSettingsView() {
-  const { storeName, logoBase64, saveBranding } = useBranding();
+  const { storeName, logoBase64, loadingBranding, saveBranding } = useBranding();
   const { showToast } = useToast();
   const fileInputRef = useRef(null);
 
   const [draftName, setDraftName] = useState(storeName);
   const [draftLogo, setDraftLogo] = useState(logoBase64);
+  const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!dirty) {
+      setDraftName(storeName);
+      setDraftLogo(logoBase64);
+    }
+  }, [storeName, logoBase64, dirty]);
+
+  if (loadingBranding) {
+    return <CardSkeleton count={2} />;
+  }
 
   const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
@@ -65,6 +78,7 @@ export function BrandingSettingsView() {
     try {
       const compressed = await compressImageToBase64(file);
       setDraftLogo(compressed);
+      setDirty(true);
       showToast({ message: 'تم ضغط الشعار بنجاح، اضغط حفظ لتأكيد التغيير.', type: 'info' });
     } catch (err) {
       showToast({ message: err.message, type: 'error' });
@@ -78,6 +92,7 @@ export function BrandingSettingsView() {
     setSaving(true);
     try {
       await saveBranding({ storeName: draftName, logoBase64: draftLogo });
+      setDirty(false);
       showToast({ message: 'تم تحديث هوية وشعار المتجر بنجاح.', type: 'success' });
     } catch (err) {
       showToast({ message: err.message || 'تعذّر حفظ الإعدادات.', type: 'error' });
@@ -115,7 +130,10 @@ export function BrandingSettingsView() {
           {draftLogo && (
             <button
               type="button"
-              onClick={() => setDraftLogo('')}
+              onClick={() => {
+                setDraftLogo('');
+                setDirty(true);
+              }}
               className="min-h-[48px] px-4 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-bold text-sm inline-flex items-center justify-center gap-2"
             >
               <RotateCcw className="w-4 h-4" aria-hidden="true" />
@@ -137,7 +155,10 @@ export function BrandingSettingsView() {
             id="store-name-input"
             type="text"
             value={draftName}
-            onChange={(e) => setDraftName(e.target.value)}
+            onChange={(e) => {
+              setDraftName(e.target.value);
+              setDirty(true);
+            }}
             maxLength={80}
             className="w-full min-h-[48px] px-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
           />

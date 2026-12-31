@@ -11,7 +11,9 @@ import {
   ChevronLeft,
   CheckCircle2,
 } from 'lucide-react';
-import { COLLECTIONS } from '../../config/appConfig';
+import { doc, getDoc } from 'firebase/firestore';
+import { COLLECTIONS, SETTINGS_DOCS } from '../../config/appConfig';
+import { db, isFirebaseConfigured } from '../../firebase/config';
 import { useFirestoreCollection } from '../../hooks/useFirestoreCollection';
 import { CardSkeleton, StatSkeleton } from '../ui/LoadingSkeleton';
 import { EmptyState } from '../ui/EmptyState';
@@ -183,43 +185,54 @@ export function OwnerCollectionView({
         <EmptyState icon={icon} title={emptyTitle} description={emptyDescription} />
       ) : (
         <ul className="space-y-2.5">
-          {items.map((item) => (
-            <li
-              key={item.id}
-              className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 flex items-center justify-between gap-3"
-            >
-              <div className="min-w-0 flex-1">
-                <p className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
-                  {item.customerName ||
-                    item.supplierName ||
-                    item.itemName ||
-                    item.reason ||
-                    item.title ||
-                    'سجل جديد'}
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                  {item.note || item.createdByName || 'مسجّل في النظام'}
-                </p>
-                {item.phone && (
-                  <PhoneNumber
-                    value={item.phone}
-                    className="text-xs text-emerald-700 dark:text-emerald-400 mt-1"
+          {items.map((item) => {
+            const numericValue =
+              typeof item.amount === 'number'
+                ? item.amount
+                : typeof item.cashCounted === 'number'
+                  ? item.cashCounted
+                  : null;
+            const rowTitle =
+              item.customerName ||
+              item.supplierName ||
+              item.itemName ||
+              item.reason ||
+              item.title ||
+              (typeof item.cashCounted === 'number' ? 'إغلاق مناوبة' : 'سجل جديد');
+
+            return (
+              <li
+                key={item.id}
+                className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
+                    {rowTitle}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                    {item.note || item.createdByName || 'مسجّل في النظام'}
+                  </p>
+                  {item.phone && (
+                    <PhoneNumber
+                      value={item.phone}
+                      className="text-xs text-emerald-700 dark:text-emerald-400 mt-1"
+                    />
+                  )}
+                </div>
+
+                {numericValue !== null && (
+                  <MoneyAmount
+                    amount={numericValue}
+                    className={
+                      item.type === 'payment'
+                        ? 'text-sm text-emerald-600 dark:text-emerald-400'
+                        : 'text-sm text-slate-900 dark:text-slate-100'
+                    }
                   />
                 )}
-              </div>
-
-              {typeof item.amount === 'number' && (
-                <MoneyAmount
-                  amount={item.amount}
-                  className={
-                    item.type === 'payment'
-                      ? 'text-sm text-emerald-600 dark:text-emerald-400'
-                      : 'text-sm text-slate-900 dark:text-slate-100'
-                  }
-                />
-              )}
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
@@ -228,7 +241,43 @@ export function OwnerCollectionView({
 
 export function OwnerMoreView({ initialSubView = null }) {
   const [subView, setSubView] = useState(initialSubView);
+  const [checkingSync, setCheckingSync] = useState(false);
   const { showToast } = useToast();
+
+  const handleCheckSync = async () => {
+    if (!isFirebaseConfigured || !db) {
+      showToast({
+        message: 'اتصال Firebase غير مهيأ. يرجى التحقق من متغيرات البيئة.',
+        type: 'error',
+      });
+      return;
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      showToast({
+        message: 'أنت حالياً دون اتصال بالإنترنت — البيانات محفوظة محلياً وستُزامَن تلقائياً.',
+        type: 'info',
+      });
+      return;
+    }
+
+    setCheckingSync(true);
+    try {
+      const snap = await getDoc(doc(db, COLLECTIONS.SETTINGS, SETTINGS_DOCS.BRANDING));
+      const source = snap.metadata.fromCache ? 'الذاكرة المحلية (بانتظار المزامنة)' : 'السحابة (متصل)';
+      showToast({
+        message: `حالة المزامنة: ${source}.`,
+        type: snap.metadata.fromCache ? 'info' : 'success',
+      });
+    } catch {
+      showToast({
+        message: 'تعذّر التحقق من السحابة حالياً. البيانات تبقى محفوظة محلياً.',
+        type: 'error',
+      });
+    } finally {
+      setCheckingSync(false);
+    }
+  };
 
   if (subView) {
     const titles = {
@@ -279,19 +328,15 @@ export function OwnerMoreView({ initialSubView = null }) {
           <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 space-y-3">
             <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
               تُحفظ جميع بياناتك تلقائياً في سحابة Firestore مع تخزين محلي مؤقت للعمل بدون إنترنت.
-              يمكنك التحقق من جاهزية المزامنة الآن.
+              يمكنك التحقق من حالة الاتصال والمزامنة الفعلية الآن.
             </p>
             <button
               type="button"
-              onClick={() =>
-                showToast({
-                  message: 'المزامنة السحابية والتخزين المحلي مفعّلان وجاهزان.',
-                  type: 'success',
-                })
-              }
-              className="w-full min-h-[48px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition"
+              disabled={checkingSync}
+              onClick={handleCheckSync}
+              className="w-full min-h-[48px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-sm transition"
             >
-              فحص حالة المزامنة
+              {checkingSync ? 'جاري الفحص...' : 'فحص حالة المزامنة'}
             </button>
           </div>
         )}

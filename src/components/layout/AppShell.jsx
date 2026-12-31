@@ -72,7 +72,7 @@ export function AppShell({ profileOverride = null }) {
 
           <div className="flex items-center gap-1.5 shrink-0">
             <span
-              className={`hidden xs:inline-flex text-[11px] font-extrabold px-2.5 py-1 rounded-full ${
+              className={`hidden sm:inline-flex text-[11px] font-extrabold px-2.5 py-1 rounded-full ${
                 isOwner
                   ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
                   : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'

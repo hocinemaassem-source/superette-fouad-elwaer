@@ -33,9 +33,6 @@ export function ThemeProvider({ children }) {
       if (!active) return;
       if (saved === 'dark' || saved === 'light') {
         setThemeState(saved);
-        applyThemeToDocument(saved);
-      } else {
-        applyThemeToDocument(theme);
       }
     });
     return () => {
@@ -50,18 +47,14 @@ export function ThemeProvider({ children }) {
   const setTheme = useCallback((nextTheme) => {
     const normalized = nextTheme === 'dark' ? 'dark' : 'light';
     setThemeState(normalized);
-    applyThemeToDocument(normalized);
     setStoredValue(STORAGE_KEYS.THEME, normalized);
   }, []);
 
   const toggleTheme = useCallback(() => {
-    setThemeState((prev) => {
-      const next = prev === 'dark' ? 'light' : 'dark';
-      applyThemeToDocument(next);
-      setStoredValue(STORAGE_KEYS.THEME, next);
-      return next;
-    });
-  }, []);
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setThemeState(next);
+    setStoredValue(STORAGE_KEYS.THEME, next);
+  }, [theme]);
 
   return (
     <ThemeContext.Provider
