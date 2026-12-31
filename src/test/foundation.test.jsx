@@ -171,4 +171,47 @@ describe('Ticket 1 Foundation — سوبيرات فؤاد الواعر', () => {
     fireEvent.click(screen.getByRole('button', { name: 'trigger-toast' }));
     expect(screen.getByText('تم الحفظ بنجاح')).toBeInTheDocument();
   });
+
+  it('navigates cleanly across all 5 Owner tabs and 4 More sub-views with zero blank screens', () => {
+    const { container } = render(
+      <Providers>
+        <AppShell
+          profileOverride={{ uid: 'o1', name: 'فؤاد الواعر', role: ROLES.OWNER, active: true }}
+        />
+      </Providers>
+    );
+
+    for (const label of ['الرئيسية', 'الديون', 'الموردون', 'الصندوق', 'المزيد']) {
+      fireEvent.click(screen.getByRole('button', { name: label }));
+      expect(container.querySelector('main')?.textContent?.trim().length).toBeGreaterThan(0);
+    }
+
+    for (const subLabel of ['قائمة النواقص', 'طلبات التصحيح', 'الهوية والشعار', 'النسخ الاحتياطي']) {
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(subLabel) }));
+      expect(container.querySelector('main')?.textContent?.trim().length).toBeGreaterThan(0);
+      fireEvent.click(screen.getByRole('button', { name: /العودة إلى القائمة/ }));
+    }
+  });
+
+  it('navigates cleanly across all 4 Staff tabs and 5 Quick Add actions with zero edit/delete controls', () => {
+    const { container } = render(
+      <Providers>
+        <AppShell
+          profileOverride={{ uid: 's1', name: 'أحمد الموظف', role: ROLES.STAFF, active: true }}
+        />
+      </Providers>
+    );
+
+    for (const action of ['تسجيل دين', 'تسجيل دفعة', 'فاتورة مورد', 'مصروف يومي', 'تنبيه نقص']) {
+      fireEvent.click(screen.getByRole('button', { name: action }));
+      expect(container.querySelector('main')?.textContent?.trim().length).toBeGreaterThan(0);
+    }
+
+    for (const tab of ['إضافة سريعة', 'الديون', 'المصاريف', 'المناوبة']) {
+      fireEvent.click(screen.getByRole('button', { name: tab }));
+      expect(container.querySelector('main')?.textContent?.trim().length).toBeGreaterThan(0);
+      expect(screen.queryByRole('button', { name: /حذف/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /تعديل/ })).not.toBeInTheDocument();
+    }
+  });
 });
