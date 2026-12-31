@@ -34,6 +34,7 @@ export const ROLE_LABELS = {
 export const COLLECTIONS = {
   USERS: 'users',
   SETTINGS: 'settings',
+  ACTIVATION_CODES: 'activation_codes',
   CUSTOMERS: 'customers',
   CREDIT_TRANSACTIONS: 'credit_transactions',
   SUPPLIER_INVOICES: 'supplier_invoices',
@@ -55,6 +56,8 @@ export const SETTINGS_DOCS = {
 export const STORAGE_KEYS = {
   THEME: 'superette_theme_mode',
   BRANDING: 'superette_branding_cache_v1',
+  DEVICE_ID: 'superette_device_uuid_v1',
+  ACTIVATION_CODE: 'superette_activation_code_v1',
 };
 
 /**

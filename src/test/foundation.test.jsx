@@ -68,7 +68,7 @@ describe('Ticket 1 Foundation — سوبيرات فؤاد الواعر', () => {
     expect(img).toHaveAttribute('src', sampleBase64);
   });
 
-  it('renders LoginScreen with RTL inputs, Dark/Light toggle, and First-Time Owner Setup', () => {
+  it('renders LoginScreen with RTL inputs, Dark/Light toggle, and no public self-registration UI', () => {
     render(
       <Providers>
         <LoginScreen />
@@ -84,10 +84,9 @@ describe('Ticket 1 Foundation — سوبيرات فؤاد الواعر', () => {
     fireEvent.click(themeBtn);
     expect(document.documentElement.classList.contains('dark')).toBe(true);
 
-    // Toggle First-Time Owner setup
-    const setupToggle = screen.getByRole('button', { name: /إعداد حساب المالك لأول مرة/ });
-    fireEvent.click(setupToggle);
-    expect(screen.getByLabelText('اسم المالك')).toBeInTheDocument();
+    // Public self-registration / sign-up UI must be disabled
+    expect(screen.queryByRole('button', { name: /إعداد حساب المالك لأول مرة/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('اسم المالك')).not.toBeInTheDocument();
   });
 
   it('renders Owner role-based bottom navigation with 5 tabs', () => {

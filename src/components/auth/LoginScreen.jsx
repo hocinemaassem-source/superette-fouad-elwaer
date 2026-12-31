@@ -6,7 +6,6 @@ import {
   Moon,
   Sun,
   ShieldCheck,
-  UserPlus,
   AlertTriangle,
 } from 'lucide-react';
 import { StoreLogo } from '../StoreLogo';
@@ -18,13 +17,11 @@ import { APP_CONFIG } from '../../config/appConfig';
 import { isFirebaseConfigured } from '../../firebase/config';
 
 export function LoginScreen() {
-  const { signIn, setupFirstOwner, canBootstrapOwner, authError } = useAuth();
+  const { signIn, authError } = useAuth();
   const { storeName } = useBranding();
   const { isDark, toggleTheme } = useTheme();
   const { showToast } = useToast();
 
-  const [mode, setMode] = useState('login'); // 'login' | 'setup'
-  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -40,22 +37,12 @@ export function LoginScreen() {
       return;
     }
 
-    if (mode === 'setup' && name.trim().length < 2) {
-      setFormError('يرجى إدخال اسم المالك.');
-      return;
-    }
-
     setSubmitting(true);
     try {
-      if (mode === 'setup') {
-        await setupFirstOwner({ name, email, password });
-        showToast({ message: 'تم إنشاء حساب المالك بنجاح.', type: 'success' });
-      } else {
-        await signIn(email, password);
-        showToast({ message: 'مرحباً بك! تم تسجيل الدخول بنجاح.', type: 'success' });
-      }
+      await signIn(email, password);
+      showToast({ message: 'مرحباً بك! تم تسجيل الدخول بنجاح.', type: 'success' });
     } catch (err) {
-      setFormError(err.message || 'تعذّر إتمام العملية.');
+      setFormError(err.message || 'تعذّر تسجيل الدخول.');
     } finally {
       setSubmitting(false);
     }
@@ -82,7 +69,7 @@ export function LoginScreen() {
         </button>
       </header>
 
-      {/* Main Auth Card */}
+      {/* Main Auth Card (Sign-in only — public self-registration disabled) */}
       <main className="w-full max-w-md mx-auto my-auto py-6">
         <div className="flex flex-col items-center text-center mb-6">
           <StoreLogo size="lg" />
@@ -114,12 +101,10 @@ export function LoginScreen() {
         <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm p-5 sm:p-6">
           <div className="mb-5">
             <h2 className="text-lg font-extrabold text-slate-900 dark:text-slate-50">
-              {mode === 'setup' ? 'إعداد حساب المالك لأول مرة' : 'تسجيل الدخول'}
+              تسجيل الدخول
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              {mode === 'setup'
-                ? 'أنشئ حساب المالك الرئيسي للتحكم الكامل وإضافة الموظفين.'
-                : 'أدخل بريدك الإلكتروني وكلمة المرور للوصول حسب صلاحياتك.'}
+              أدخل بريدك الإلكتروني وكلمة المرور للوصول حسب صلاحياتك.
             </p>
           </div>
 
@@ -133,26 +118,6 @@ export function LoginScreen() {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-            {mode === 'setup' && (
-              <div>
-                <label
-                  htmlFor="owner-name"
-                  className="block text-sm font-bold text-slate-700 dark:text-slate-200 mb-1.5"
-                >
-                  اسم المالك
-                </label>
-                <input
-                  id="owner-name"
-                  type="text"
-                  autoComplete="name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="مثال: فؤاد الواعر"
-                  className="w-full min-h-[48px] px-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
-                />
-              </div>
-            )}
-
             <div>
               <label
                 htmlFor="auth-email"
@@ -184,7 +149,7 @@ export function LoginScreen() {
                   id="auth-password"
                   type={showPassword ? 'text' : 'password'}
                   dir="ltr"
-                  autoComplete={mode === 'setup' ? 'new-password' : 'current-password'}
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
@@ -206,36 +171,10 @@ export function LoginScreen() {
               disabled={submitting}
               className="w-full min-h-[52px] rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 active:scale-[0.99] text-white font-extrabold text-base shadow-sm shadow-emerald-600/20 transition inline-flex items-center justify-center gap-2"
             >
-              {mode === 'setup' ? (
-                <>
-                  <UserPlus className="w-5 h-5" aria-hidden="true" />
-                  <span>{submitting ? 'جاري إنشاء الحساب...' : 'إنشاء حساب المالك'}</span>
-                </>
-              ) : (
-                <>
-                  <LogIn className="w-5 h-5" aria-hidden="true" />
-                  <span>{submitting ? 'جاري الدخول...' : 'دخول إلى التطبيق'}</span>
-                </>
-              )}
+              <LogIn className="w-5 h-5" aria-hidden="true" />
+              <span>{submitting ? 'جاري الدخول...' : 'دخول إلى التطبيق'}</span>
             </button>
           </form>
-
-          {canBootstrapOwner && (
-            <div className="mt-5 pt-4 border-t border-slate-200 dark:border-slate-800 text-center">
-              <button
-                type="button"
-                onClick={() => {
-                  setFormError('');
-                  setMode((prev) => (prev === 'login' ? 'setup' : 'login'));
-                }}
-                className="min-h-[48px] px-4 rounded-xl text-sm font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 transition w-full"
-              >
-                {mode === 'setup'
-                  ? 'العودة إلى تسجيل الدخول'
-                  : 'أول تشغيل؟ إعداد حساب المالك لأول مرة'}
-              </button>
-            </div>
-          )}
         </section>
       </main>
 

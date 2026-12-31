@@ -4,7 +4,8 @@ rules_version = '2';
 // - users/{uid}: { uid: string (immutable), name: string (2..100), role: 'owner'|'staff', active: bool, email?: string (<=254), createdAt: timestamp (immutable), updatedAt?: timestamp }
 // - settings/branding: { storeName: string (1..80), logoBase64: string (<=145000), updatedAt: timestamp }
 // - settings/bootstrap: { ownerInitialized: bool (true), initializedAt: timestamp } (immutable once created, zero PII)
-// - settings/credits: { strictLimit: bool, defaultCreditLimit: number (>0), updatedAt: timestamp }
+// - settings/backup: { googleSheetsWebhookUrl: string (<=512), updatedAt: timestamp }
+// - activation_codes/{code}: { active: bool, usedByDeviceId: string|null (6..128), label?: string (<=100), activatedAt?: timestamp } (Developer-managed; get by exact ID only, list/create/delete denied, one-time bind update only)
 // - customers/{id}: { fullName: string (2..120), phone: string (^0[567]\d{8}$), creditLimit: number (>0), currentBalance: number, nextDueDate?: string (ISO date or ''), notes?: string (<=300), active?: bool, lastTransactionId?: string (1..128), createdBy: string (immutable), createdByName: string (immutable), createdAt: timestamp (immutable), updatedAt?: timestamp }
 // - credit_transactions/{id}: { customerId?: string (immutable, exists in customers), customerName: string (2..120), type: 'DEBT'|'PAYMENT'|'credit'|'payment', amount: number (0 < n <= 100000000), dueDate?: string (ISO date or ''), note?: string (<=300), staffId?: string, staffName?: string, createdBy: string (immutable), createdByName: string (immutable), createdAt: timestamp (immutable), updatedAt?: timestamp }
 // - supplier_invoices/{id}: { supplierName: string (2..120), amount: number (0 < n <= 100000000), paid: bool, note?: string (<=300), receiptImageId?: string (<=128), createdBy: string (immutable), createdByName: string (immutable), createdAt: timestamp (immutable), updatedAt?: timestamp }
@@ -343,6 +344,23 @@ service cloud.firestore {
         && isValidBackupSettings(request.resource.data)
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
+    }
+
+    // ---------- Activation Codes (Developer-Controlled Single-Device Lock) ----------
+    match /activation_codes/{code} {
+      allow get: if code.size() >= 4;
+      allow list: if false;
+      allow create, delete: if false;
+      allow update: if code.size() >= 4
+        && resource.data.get('active', false) == true
+        && (!('usedByDeviceId' in resource.data)
+          || resource.data.usedByDeviceId == null
+          || resource.data.usedByDeviceId == '')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedByDeviceId', 'activatedAt'])
+        && request.resource.data.get('active', false) == true
+        && request.resource.data.usedByDeviceId is string
+        && request.resource.data.usedByDeviceId.matches('^[A-Za-z0-9._:-]{6,128}$')
+        && request.resource.data.activatedAt == request.time;
     }
 
     // ---------- Users ----------
