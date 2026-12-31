@@ -4,8 +4,9 @@ rules_version = '2';
 // - users/{uid}: { uid: string (immutable), name: string (2..100), role: 'owner'|'staff', active: bool, email?: string (<=254), createdAt: timestamp (immutable), updatedAt?: timestamp }
 // - settings/branding: { storeName: string (1..80), logoBase64: string (<=145000), updatedAt: timestamp }
 // - settings/bootstrap: { ownerInitialized: bool (true), initializedAt: timestamp } (immutable once created, zero PII)
-// - customers/{id}: { customerName: string (2..120), phone?: string (<=30), note?: string (<=300), active?: bool, createdBy: string (immutable), createdByName: string (immutable), createdAt: timestamp (immutable), updatedAt?: timestamp }
-// - credit_transactions/{id}: { customerId?: string (immutable, exists in customers), customerName: string (2..120), type: 'credit'|'payment', amount: number (0 < n <= 100000000), note?: string (<=300), createdBy: string (immutable), createdByName: string (immutable), createdAt: timestamp (immutable), updatedAt?: timestamp }
+// - settings/credits: { strictLimit: bool, defaultCreditLimit: number (>0), updatedAt: timestamp }
+// - customers/{id}: { fullName: string (2..120), phone: string (^0[567]\d{8}$), creditLimit: number (>0), currentBalance: number, nextDueDate?: string (ISO date or ''), notes?: string (<=300), active?: bool, lastTransactionId?: string (1..128), createdBy: string (immutable), createdByName: string (immutable), createdAt: timestamp (immutable), updatedAt?: timestamp }
+// - credit_transactions/{id}: { customerId?: string (immutable, exists in customers), customerName: string (2..120), type: 'DEBT'|'PAYMENT'|'credit'|'payment', amount: number (0 < n <= 100000000), dueDate?: string (ISO date or ''), note?: string (<=300), staffId?: string, staffName?: string, createdBy: string (immutable), createdByName: string (immutable), createdAt: timestamp (immutable), updatedAt?: timestamp }
 // - supplier_invoices/{id}: { supplierName: string (2..120), amount: number (0 < n <= 100000000), paid: bool, note?: string (<=300), receiptImageId?: string (<=128), createdBy: string (immutable), createdByName: string (immutable), createdAt: timestamp (immutable), updatedAt?: timestamp }
 // - receipt_images/{id}: { invoiceId?: string (immutable, exists in supplier_invoices), imageBase64: string (10..450000), createdBy: string (immutable), createdByName: string (immutable), createdAt: timestamp (immutable) }
 // - expenses/{id}: { title: string (2..120), amount: number (0 < n <= 100000000), note?: string (<=300), createdBy: string (immutable), createdByName: string (immutable), createdAt: timestamp (immutable), updatedAt?: timestamp }
@@ -124,32 +125,59 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidCreditSettings(data) {
+      return data.keys().hasAll(['strictLimit', 'defaultCreditLimit', 'updatedAt'])
+        && data.keys().hasOnly(['strictLimit', 'defaultCreditLimit', 'updatedAt'])
+        && data.strictLimit is bool
+        && data.defaultCreditLimit is number
+        && data.defaultCreditLimit > 0
+        && data.defaultCreditLimit <= 100000000
+        && data.updatedAt is timestamp;
+    }
+
+    function isOptionalIsoDate(data, field) {
+      return !(field in data)
+        || (data[field] is string && data[field].matches('^$|^\\d{4}-\\d{2}-\\d{2}$'));
+    }
+
     function isValidCustomer(data) {
-      return data.keys().hasAll(['customerName', 'createdBy', 'createdByName', 'createdAt'])
-        && data.keys().hasOnly(['customerName', 'phone', 'note', 'active', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['fullName', 'phone', 'creditLimit', 'currentBalance', 'createdBy', 'createdByName', 'createdAt'])
+        && data.keys().hasOnly(['fullName', 'phone', 'creditLimit', 'currentBalance', 'nextDueDate', 'notes', 'active', 'lastTransactionId', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
         && hasValidAttribution(data)
-        && data.customerName is string
-        && data.customerName.size() >= 2
-        && data.customerName.size() <= 120
-        && isOptionalString(data, 'phone', 30)
-        && isOptionalString(data, 'note', 300)
+        && data.fullName is string
+        && data.fullName.size() >= 2
+        && data.fullName.size() <= 120
+        && data.phone is string
+        && data.phone.matches('^0[567]\\d{8}$')
+        && data.creditLimit is number
+        && data.creditLimit > 0
+        && data.creditLimit <= 100000000
+        && data.currentBalance is number
+        && data.currentBalance >= -100000000
+        && data.currentBalance <= 100000000
+        && isOptionalIsoDate(data, 'nextDueDate')
+        && isOptionalString(data, 'notes', 300)
         && (!('active' in data) || data.active is bool)
+        && isOptionalNonEmptyString(data, 'lastTransactionId', 128)
         && isOptionalTimestamp(data, 'updatedAt');
     }
 
     function isValidCreditTransaction(data) {
       return data.keys().hasAll(['customerName', 'type', 'amount', 'createdBy', 'createdByName', 'createdAt'])
-        && data.keys().hasOnly(['customerId', 'customerName', 'type', 'amount', 'note', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['customerId', 'customerName', 'type', 'amount', 'dueDate', 'note', 'staffId', 'staffName', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
         && hasValidAttribution(data)
         && data.customerName is string
         && data.customerName.size() >= 2
         && data.customerName.size() <= 120
-        && (data.type == 'credit' || data.type == 'payment')
+        && (data.type == 'DEBT' || data.type == 'PAYMENT' || data.type == 'credit' || data.type == 'payment')
         && data.amount is number
         && data.amount > 0
         && data.amount <= 100000000
         && isOptionalNonEmptyString(data, 'customerId', 128)
+        && isOptionalIsoDate(data, 'dueDate')
         && isOptionalString(data, 'note', 300)
+        && isOptionalNonEmptyString(data, 'staffId', 128)
+        && isOptionalString(data, 'staffName', 100)
         && isOptionalTimestamp(data, 'updatedAt');
     }
 
@@ -255,6 +283,15 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    match /settings/credits {
+      allow get: if isActiveMember();
+      allow list: if isOwner();
+      allow create, update: if isOwner()
+        && isValidCreditSettings(request.resource.data)
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
     // ---------- Users ----------
     match /users/{userId} {
       allow get: if isOwner() || (isAuthenticated() && request.auth.uid == userId);
@@ -284,10 +321,40 @@ service cloud.firestore {
       allow read: if isActiveMember();
       allow create: if isActiveMember()
         && isValidCustomer(request.resource.data)
-        && isCreatedBySelf(request.resource.data);
-      allow update: if isOwner()
-        && isValidCustomer(request.resource.data)
-        && areImmutableFieldsUnchanged(['createdBy', 'createdByName', 'createdAt']);
+        && isCreatedBySelf(request.resource.data)
+        && request.resource.data.currentBalance == 0
+        && !('lastTransactionId' in request.resource.data);
+      allow update: if (isOwner()
+          && isValidCustomer(request.resource.data)
+          && areImmutableFieldsUnchanged(['createdBy', 'createdByName', 'createdAt']))
+        || (isStaff()
+          && resource.data.get('active', true) == true
+          && isValidCustomer(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['currentBalance', 'nextDueDate', 'lastTransactionId', 'updatedAt'])
+          && request.resource.data.updatedAt == request.time
+          && 'lastTransactionId' in request.resource.data
+          && !exists(/databases/$(database)/documents/credit_transactions/$(request.resource.data.lastTransactionId))
+          && existsAfter(/databases/$(database)/documents/credit_transactions/$(request.resource.data.lastTransactionId))
+          && getAfter(/databases/$(database)/documents/credit_transactions/$(request.resource.data.lastTransactionId)).data.customerId == customerId
+          && getAfter(/databases/$(database)/documents/credit_transactions/$(request.resource.data.lastTransactionId)).data.createdBy == request.auth.uid
+          && getAfter(/databases/$(database)/documents/credit_transactions/$(request.resource.data.lastTransactionId)).data.createdAt == request.time
+          && (
+            (
+              getAfter(/databases/$(database)/documents/credit_transactions/$(request.resource.data.lastTransactionId)).data.type in ['DEBT', 'credit']
+              && request.resource.data.currentBalance - (resource.data.currentBalance + getAfter(/databases/$(database)/documents/credit_transactions/$(request.resource.data.lastTransactionId)).data.amount) >= -0.005
+              && request.resource.data.currentBalance - (resource.data.currentBalance + getAfter(/databases/$(database)/documents/credit_transactions/$(request.resource.data.lastTransactionId)).data.amount) <= 0.005
+              && (
+                !exists(/databases/$(database)/documents/settings/credits)
+                || get(/databases/$(database)/documents/settings/credits).data.strictLimit != true
+                || request.resource.data.currentBalance <= resource.data.creditLimit
+              )
+            )
+            || (
+              getAfter(/databases/$(database)/documents/credit_transactions/$(request.resource.data.lastTransactionId)).data.type in ['PAYMENT', 'payment']
+              && request.resource.data.currentBalance - (resource.data.currentBalance - getAfter(/databases/$(database)/documents/credit_transactions/$(request.resource.data.lastTransactionId)).data.amount) >= -0.005
+              && request.resource.data.currentBalance - (resource.data.currentBalance - getAfter(/databases/$(database)/documents/credit_transactions/$(request.resource.data.lastTransactionId)).data.amount) <= 0.005
+            )
+          ));
       allow delete: if isOwner();
     }
 
@@ -296,11 +363,14 @@ service cloud.firestore {
       allow create: if isActiveMember()
         && isValidCreditTransaction(request.resource.data)
         && isCreatedBySelf(request.resource.data)
+        && (!('staffId' in request.resource.data) || request.resource.data.staffId == request.auth.uid)
+        && (!('staffName' in request.resource.data) || request.resource.data.staffName == get(currentUserPath()).data.name)
         && (!('customerId' in request.resource.data)
-          || exists(/databases/$(database)/documents/customers/$(request.resource.data.customerId)));
+          || (exists(/databases/$(database)/documents/customers/$(request.resource.data.customerId))
+            && getAfter(/databases/$(database)/documents/customers/$(request.resource.data.customerId)).data.lastTransactionId == txId));
       allow update: if isOwner()
         && isValidCreditTransaction(request.resource.data)
-        && areImmutableFieldsUnchanged(['createdBy', 'createdByName', 'createdAt', 'customerId']);
+        && areImmutableFieldsUnchanged(['createdBy', 'createdByName', 'createdAt', 'customerId', 'staffId', 'staffName']);
       allow delete: if isOwner();
     }
 
@@ -313,7 +383,9 @@ service cloud.firestore {
           || exists(/databases/$(database)/documents/receipt_images/$(request.resource.data.receiptImageId)));
       allow update: if isOwner()
         && isValidSupplierInvoice(request.resource.data)
-        && areImmutableFieldsUnchanged(['createdBy', 'createdByName', 'createdAt']);
+        && areImmutableFieldsUnchanged(['createdBy', 'createdByName', 'createdAt'])
+        && (!('receiptImageId' in request.resource.data)
+          || exists(/databases/$(database)/documents/receipt_images/$(request.resource.data.receiptImageId)));
       allow delete: if isOwner();
     }
 
@@ -370,7 +442,8 @@ service cloud.firestore {
         && isCreatedBySelf(request.resource.data)
         && request.resource.data.status == 'pending'
         && !('ownerNote' in request.resource.data)
-        && !('reviewedAt' in request.resource.data);
+        && !('reviewedAt' in request.resource.data)
+        && exists(/databases/$(database)/documents/$(request.resource.data.targetCollection)/$(request.resource.data.targetDocId));
       allow update: if isOwner()
         && isValidCorrectionRequest(request.resource.data)
         && areImmutableFieldsUnchanged(['createdBy', 'createdByName', 'createdAt', 'targetCollection', 'targetDocId', 'reason']);

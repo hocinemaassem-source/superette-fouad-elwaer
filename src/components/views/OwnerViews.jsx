@@ -42,7 +42,8 @@ export function OwnerDashboardView({ onNavigate }) {
 
   const totalCredits = credits.items.reduce((sum, item) => {
     const amount = Number(item.amount) || 0;
-    return item.type === 'payment' ? sum - amount : sum + amount;
+    const isPayment = item.type === 'PAYMENT' || item.type === 'payment';
+    return isPayment ? sum - amount : sum + amount;
   }, 0);
 
   const totalExpenses = expenses.items.reduce(

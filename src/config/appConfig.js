@@ -9,6 +9,12 @@ export const APP_CONFIG = {
   MAX_LOGO_BYTES: 100 * 1024, // 100 KB max raw image payload
   MAX_LOGO_BASE64_LENGTH: 140000, // Base64 string ceiling matching firestore.rules
   LOGO_MAX_DIMENSION: 256,
+  DEFAULT_CREDIT_LIMIT: 5000,
+};
+
+export const CREDIT_TX_TYPES = {
+  DEBT: 'DEBT',
+  PAYMENT: 'PAYMENT',
 };
 
 export const ROLES = {
@@ -37,6 +43,7 @@ export const COLLECTIONS = {
 export const SETTINGS_DOCS = {
   BRANDING: 'branding',
   BOOTSTRAP: 'bootstrap',
+  CREDITS: 'credits',
 };
 
 export const STORAGE_KEYS = {

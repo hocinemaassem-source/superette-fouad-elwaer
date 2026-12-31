@@ -26,6 +26,7 @@ import {
   StaffReadOnlyListView,
   StaffShiftCloseView,
 } from '../views/StaffViews';
+import { CreditLedgerPage } from '../../features/credits/CreditLedgerPage';
 
 const OWNER_TABS = [
   { id: 'dashboard', label: 'الرئيسية', icon: LayoutDashboard },
@@ -107,15 +108,7 @@ export function AppShell({ profileOverride = null }) {
         {isOwner ? (
           <>
             {activeTab === 'dashboard' && <OwnerDashboardView onNavigate={handleNavigate} />}
-            {activeTab === 'credits' && (
-              <OwnerCollectionView
-                collectionName={COLLECTIONS.CREDIT_TRANSACTIONS}
-                title="سجل الديون والدفعات"
-                emptyTitle="لا توجد عمليات دين بعد"
-                emptyDescription="ستظهر هنا جميع الديون والدفعات المسجلة من طرف الموظفين."
-                icon={Wallet}
-              />
-            )}
+            {activeTab === 'credits' && <CreditLedgerPage profileOverride={profile} />}
             {activeTab === 'suppliers' && (
               <OwnerCollectionView
                 collectionName={COLLECTIONS.SUPPLIER_INVOICES}
@@ -141,16 +134,7 @@ export function AppShell({ profileOverride = null }) {
         ) : (
           <>
             {activeTab === 'quick_add' && <StaffQuickAddView />}
-            {activeTab === 'credits' && (
-              <StaffReadOnlyListView
-                collectionName={COLLECTIONS.CREDIT_TRANSACTIONS}
-                title="آخر عمليات الديون"
-                emptyTitle="لا توجد عمليات دين اليوم"
-                emptyDescription="استخدم زر الإضافة لتسجيل دين أو دفعة جديدة."
-                icon={Wallet}
-                onQuickAdd={() => setActiveTab('quick_add')}
-              />
-            )}
+            {activeTab === 'credits' && <CreditLedgerPage profileOverride={profile} />}
             {activeTab === 'expenses' && (
               <StaffReadOnlyListView
                 collectionName={COLLECTIONS.EXPENSES}

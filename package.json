@@ -11,6 +11,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@capacitor/local-notifications": "^6.1.3",
     "@capacitor/preferences": "^6.0.2",
     "firebase": "^11.1.0",
     "lucide-react": "^0.468.0",
