@@ -181,9 +181,28 @@ service cloud.firestore {
         && isOptionalTimestamp(data, 'updatedAt');
     }
 
+    function isValidNotificationSettings(data) {
+      return data.keys().hasAll(['updatedAt'])
+        && data.keys().hasOnly(['telegramBotToken', 'telegramChatId', 'oneSignalAppId', 'oneSignalRestKey', 'updatedAt'])
+        && isOptionalString(data, 'telegramBotToken', 200)
+        && isOptionalString(data, 'telegramChatId', 64)
+        && isOptionalString(data, 'oneSignalAppId', 128)
+        && isOptionalString(data, 'oneSignalRestKey', 256)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBackupSettings(data) {
+      return data.keys().hasAll(['googleSheetsWebhookUrl', 'updatedAt'])
+        && data.keys().hasOnly(['googleSheetsWebhookUrl', 'updatedAt'])
+        && data.googleSheetsWebhookUrl is string
+        && data.googleSheetsWebhookUrl.size() <= 512
+        && (data.googleSheetsWebhookUrl == '' || data.googleSheetsWebhookUrl.matches('^https://.*'))
+        && data.updatedAt is timestamp;
+    }
+
     function isValidSupplierInvoice(data) {
       return data.keys().hasAll(['supplierName', 'amount', 'paid', 'createdBy', 'createdByName', 'createdAt'])
-        && data.keys().hasOnly(['supplierName', 'amount', 'paid', 'note', 'receiptImageId', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['supplierName', 'amount', 'totalAmount', 'paidAmount', 'remainingDebt', 'paid', 'hasReceipt', 'note', 'receiptImageId', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
         && hasValidAttribution(data)
         && data.supplierName is string
         && data.supplierName.size() >= 2
@@ -191,7 +210,15 @@ service cloud.firestore {
         && data.amount is number
         && data.amount > 0
         && data.amount <= 100000000
+        && (!('totalAmount' in data) || (data.totalAmount is number && data.totalAmount > 0 && data.totalAmount <= 100000000))
+        && (!('paidAmount' in data) || (data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 100000000))
+        && (!('remainingDebt' in data) || (data.remainingDebt is number && data.remainingDebt >= 0 && data.remainingDebt <= 100000000))
+        && (!('totalAmount' in data) || !('paidAmount' in data) || data.paidAmount <= data.totalAmount)
+        && (!('totalAmount' in data) || !('paidAmount' in data) || !('remainingDebt' in data)
+          || ((data.remainingDebt - (data.totalAmount - data.paidAmount)) >= -0.005
+            && (data.remainingDebt - (data.totalAmount - data.paidAmount)) <= 0.005))
         && data.paid is bool
+        && (!('hasReceipt' in data) || data.hasReceipt is bool)
         && isOptionalString(data, 'note', 300)
         && isOptionalNonEmptyString(data, 'receiptImageId', 128)
         && isOptionalTimestamp(data, 'updatedAt');
@@ -203,31 +230,34 @@ service cloud.firestore {
         && hasValidAttribution(data)
         && data.imageBase64 is string
         && data.imageBase64.size() >= 10
-        && data.imageBase64.size() <= 450000
+        && data.imageBase64.size() <= 170000
         && isOptionalNonEmptyString(data, 'invoiceId', 128);
     }
 
     function isValidExpense(data) {
       return data.keys().hasAll(['title', 'amount', 'createdBy', 'createdByName', 'createdAt'])
-        && data.keys().hasOnly(['title', 'amount', 'note', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'category', 'amount', 'note', 'staffName', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
         && hasValidAttribution(data)
         && data.title is string
         && data.title.size() >= 2
         && data.title.size() <= 120
+        && (!('category' in data) || data.category in ['خبز', 'حليب', 'نقل', 'كهرباء', 'متفرقات'])
         && data.amount is number
         && data.amount > 0
         && data.amount <= 100000000
         && isOptionalString(data, 'note', 300)
+        && isOptionalString(data, 'staffName', 100)
         && isOptionalTimestamp(data, 'updatedAt');
     }
 
     function isValidLowStock(data) {
       return data.keys().hasAll(['itemName', 'resolved', 'createdBy', 'createdByName', 'createdAt'])
-        && data.keys().hasOnly(['itemName', 'resolved', 'note', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['itemName', 'urgency', 'resolved', 'note', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
         && hasValidAttribution(data)
         && data.itemName is string
         && data.itemName.size() >= 2
         && data.itemName.size() <= 120
+        && (!('urgency' in data) || data.urgency == 'عاجل' || data.urgency == 'عادي')
         && data.resolved is bool
         && isOptionalString(data, 'note', 300)
         && isOptionalTimestamp(data, 'updatedAt');
@@ -235,11 +265,16 @@ service cloud.firestore {
 
     function isValidShiftClosing(data) {
       return data.keys().hasAll(['cashCounted', 'createdBy', 'createdByName', 'createdAt'])
-        && data.keys().hasOnly(['cashCounted', 'note', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['cashCounted', 'cashInDrawer', 'todaysCreditPayments', 'todaysSupplierPaid', 'todaysExpenses', 'netShiftBalance', 'note', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
         && hasValidAttribution(data)
         && data.cashCounted is number
         && data.cashCounted >= 0
         && data.cashCounted <= 100000000
+        && (!('cashInDrawer' in data) || (data.cashInDrawer is number && data.cashInDrawer >= 0 && data.cashInDrawer <= 100000000))
+        && (!('todaysCreditPayments' in data) || (data.todaysCreditPayments is number && data.todaysCreditPayments >= 0 && data.todaysCreditPayments <= 100000000))
+        && (!('todaysSupplierPaid' in data) || (data.todaysSupplierPaid is number && data.todaysSupplierPaid >= 0 && data.todaysSupplierPaid <= 100000000))
+        && (!('todaysExpenses' in data) || (data.todaysExpenses is number && data.todaysExpenses >= 0 && data.todaysExpenses <= 100000000))
+        && (!('netShiftBalance' in data) || (data.netShiftBalance is number && data.netShiftBalance >= -100000000 && data.netShiftBalance <= 100000000))
         && isOptionalString(data, 'note', 300)
         && isOptionalTimestamp(data, 'updatedAt');
     }
@@ -264,7 +299,9 @@ service cloud.firestore {
     match /settings/branding {
       allow get: if true;
       allow list: if isActiveMember();
-      allow create, update: if isOwner() && isValidBranding(request.resource.data);
+      allow create, update: if isOwner()
+        && isValidBranding(request.resource.data)
+        && request.resource.data.updatedAt == request.time;
       allow delete: if isOwner();
     }
 
@@ -288,6 +325,22 @@ service cloud.firestore {
       allow list: if isOwner();
       allow create, update: if isOwner()
         && isValidCreditSettings(request.resource.data)
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /settings/notifications {
+      allow get, list: if isOwner();
+      allow create, update: if isOwner()
+        && isValidNotificationSettings(request.resource.data)
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /settings/backup {
+      allow get, list: if isOwner();
+      allow create, update: if isOwner()
+        && isValidBackupSettings(request.resource.data)
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
     }
@@ -380,7 +433,7 @@ service cloud.firestore {
         && isValidSupplierInvoice(request.resource.data)
         && isCreatedBySelf(request.resource.data)
         && (!('receiptImageId' in request.resource.data)
-          || exists(/databases/$(database)/documents/receipt_images/$(request.resource.data.receiptImageId)));
+          || existsAfter(/databases/$(database)/documents/receipt_images/$(request.resource.data.receiptImageId)));
       allow update: if isOwner()
         && isValidSupplierInvoice(request.resource.data)
         && areImmutableFieldsUnchanged(['createdBy', 'createdByName', 'createdAt'])
@@ -395,7 +448,7 @@ service cloud.firestore {
         && isValidReceiptImage(request.resource.data)
         && isCreatedBySelf(request.resource.data)
         && (!('invoiceId' in request.resource.data)
-          || exists(/databases/$(database)/documents/supplier_invoices/$(request.resource.data.invoiceId)));
+          || existsAfter(/databases/$(database)/documents/supplier_invoices/$(request.resource.data.invoiceId)));
       allow update: if isOwner()
         && isValidReceiptImage(request.resource.data)
         && areImmutableFieldsUnchanged(['createdBy', 'createdByName', 'createdAt', 'invoiceId']);
@@ -406,10 +459,12 @@ service cloud.firestore {
       allow read: if isActiveMember();
       allow create: if isActiveMember()
         && isValidExpense(request.resource.data)
-        && isCreatedBySelf(request.resource.data);
+        && isCreatedBySelf(request.resource.data)
+        && (!('staffName' in request.resource.data)
+          || request.resource.data.staffName == get(currentUserPath()).data.name);
       allow update: if isOwner()
         && isValidExpense(request.resource.data)
-        && areImmutableFieldsUnchanged(['createdBy', 'createdByName', 'createdAt']);
+        && areImmutableFieldsUnchanged(['createdBy', 'createdByName', 'createdAt', 'staffName']);
       allow delete: if isOwner();
     }
 
@@ -417,7 +472,8 @@ service cloud.firestore {
       allow read: if isActiveMember();
       allow create: if isActiveMember()
         && isValidLowStock(request.resource.data)
-        && isCreatedBySelf(request.resource.data);
+        && isCreatedBySelf(request.resource.data)
+        && (request.resource.data.resolved == false || isOwner());
       allow update: if isOwner()
         && isValidLowStock(request.resource.data)
         && areImmutableFieldsUnchanged(['createdBy', 'createdByName', 'createdAt']);

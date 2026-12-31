@@ -1,0 +1,204 @@
+import { useMemo, useState } from 'react';
+import { Receipt, PlusCircle } from 'lucide-react';
+import { APP_CONFIG, COLLECTIONS } from '../../config/appConfig';
+import { useAuth } from '../../context/AuthContext';
+import { useBranding } from '../../context/BrandingContext';
+import { useFirestoreCollection } from '../../hooks/useFirestoreCollection';
+import { useToast } from '../../components/ui/ToastContext';
+import { CardSkeleton, StatSkeleton } from '../../components/ui/LoadingSkeleton';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { ErrorBanner } from '../../components/ui/ErrorBanner';
+import { MoneyAmount } from '../../components/ui/LtrValue';
+import { createExpense } from './operationsService';
+import { EXPENSE_CATEGORIES, sumTodaysExpenses } from './operationsUtils';
+
+export function ExpensesPage({ profileOverride = null }) {
+  const { profile: authProfile } = useAuth();
+  const profile = profileOverride || authProfile;
+  const { storeName } = useBranding();
+  const { showToast } = useToast();
+
+  const expensesQuery = useFirestoreCollection(COLLECTIONS.EXPENSES, {
+    maxItems: 100,
+    orderField: 'createdAt',
+  });
+
+  const [category, setCategory] = useState(EXPENSE_CATEGORIES[0]);
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState('');
+
+  const todaysTotal = useMemo(
+    () => sumTodaysExpenses(expensesQuery.items),
+    [expensesQuery.items]
+  );
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setFormError('');
+    setSubmitting(true);
+    try {
+      await createExpense({
+        category,
+        amount,
+        note,
+        profile,
+        storeName,
+      });
+      setAmount('');
+      setNote('');
+      showToast({ message: `تم تسجيل مصروف (${category}) بنجاح.`, type: 'success' });
+    } catch (err) {
+      setFormError(err.message || 'تعذّر تسجيل المصروف.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const isLoading = expensesQuery.loading && expensesQuery.items.length === 0;
+
+  return (
+    <div className="space-y-4">
+      {isLoading ? (
+        <StatSkeleton count={2} />
+      ) : (
+        <section
+          aria-label="ملخص مصاريف اليوم"
+          className="rounded-2xl bg-amber-600 text-white p-4 shadow-sm flex items-center justify-between gap-3"
+        >
+          <div>
+            <p className="text-xs font-bold text-amber-100">إجمالي مصاريف اليوم</p>
+            <div className="mt-1">
+              <MoneyAmount amount={todaysTotal} className="text-2xl text-white" />
+            </div>
+          </div>
+          <Receipt className="w-9 h-9 text-amber-200 shrink-0" aria-hidden="true" />
+        </section>
+      )}
+
+      {/* Quick Add Expense Form */}
+      <form
+        onSubmit={handleSubmit}
+        className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 space-y-3.5"
+        noValidate
+      >
+        <h2 className="text-base font-extrabold text-slate-900 dark:text-slate-50 flex items-center gap-2">
+          <PlusCircle className="w-5 h-5 text-emerald-600" aria-hidden="true" />
+          <span>تسجيل مصروف يومي سريع</span>
+        </h2>
+
+        {formError && (
+          <div
+            role="alert"
+            className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-xs font-bold text-rose-800 dark:text-rose-200"
+          >
+            {formError}
+          </div>
+        )}
+
+        <div>
+          <p className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">الفئة</p>
+          <div className="flex flex-wrap gap-2">
+            {EXPENSE_CATEGORIES.map((cat) => {
+              const selected = category === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategory(cat)}
+                  className={`min-h-[48px] px-4 rounded-xl text-xs font-bold border transition ${
+                    selected
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+                  }`}
+                >
+                  {cat}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <label
+            htmlFor="expense-amount-input"
+            className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+          >
+            المبلغ ({APP_CONFIG.CURRENCY}) *
+          </label>
+          <input
+            id="expense-amount-input"
+            type="number"
+            inputMode="decimal"
+            dir="ltr"
+            min="1"
+            step="any"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            placeholder="0"
+            className="w-full min-h-[48px] px-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-left font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="expense-note-input"
+            className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+          >
+            تفاصيل (اختياري)
+          </label>
+          <input
+            id="expense-note-input"
+            type="text"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="مثال: خبز الصباح / مصروف نقل"
+            maxLength={300}
+            className="w-full min-h-[48px] px-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={submitting}
+          className="w-full min-h-[52px] rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-extrabold text-base transition"
+        >
+          {submitting ? 'جاري التسجيل...' : 'حفظ المصروف'}
+        </button>
+      </form>
+
+      {/* Expenses History */}
+      {isLoading ? (
+        <CardSkeleton count={3} />
+      ) : expensesQuery.error ? (
+        <ErrorBanner message={expensesQuery.error} onRetry={expensesQuery.retry} />
+      ) : expensesQuery.items.length === 0 ? (
+        <EmptyState
+          icon={Receipt}
+          title="لا توجد مصاريف مسجلة"
+          description="سجّل مصاريف اليوم لتُحسب تلقائياً في تقرير إغلاق الصندوق."
+        />
+      ) : (
+        <ul className="space-y-2.5">
+          {expensesQuery.items.map((exp) => (
+            <li
+              key={exp.id}
+              className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 flex items-center justify-between gap-3"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
+                  {exp.category || exp.title || 'مصروف'}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                  {exp.note || exp.staffName || exp.createdByName || 'مسجّل'}
+                </p>
+              </div>
+              <MoneyAmount amount={exp.amount} className="text-sm text-amber-700 dark:text-amber-400" />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

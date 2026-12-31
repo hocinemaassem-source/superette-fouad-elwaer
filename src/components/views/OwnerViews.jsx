@@ -20,6 +20,7 @@ import { EmptyState } from '../ui/EmptyState';
 import { ErrorBanner } from '../ui/ErrorBanner';
 import { MoneyAmount, PhoneNumber } from '../ui/LtrValue';
 import { BrandingSettingsView } from '../branding/BrandingSettingsView';
+import { LowStockPage } from '../../features/operations/LowStockPage';
 import { useToast } from '../ui/ToastContext';
 
 export function OwnerDashboardView({ onNavigate }) {
@@ -240,7 +241,7 @@ export function OwnerCollectionView({
   );
 }
 
-export function OwnerMoreView({ initialSubView = null }) {
+export function OwnerMoreView({ initialSubView = null, profileOverride = null }) {
   const [subView, setSubView] = useState(initialSubView);
   const [checkingSync, setCheckingSync] = useState(false);
   const { showToast } = useToast();
@@ -305,15 +306,7 @@ export function OwnerMoreView({ initialSubView = null }) {
 
         {subView === 'branding' && <BrandingSettingsView />}
 
-        {subView === 'low_stock' && (
-          <OwnerCollectionView
-            collectionName={COLLECTIONS.LOW_STOCK}
-            title="المنتجات المبلّغ عن نقصها"
-            emptyTitle="لا توجد نواقص مسجلة"
-            emptyDescription="عندما يبلّغ الموظف عن منتج شارف على النفاد سيظهر هنا فوراً."
-            icon={AlertCircle}
-          />
-        )}
+        {subView === 'low_stock' && <LowStockPage profileOverride={profileOverride} />}
 
         {subView === 'corrections' && (
           <OwnerCollectionView

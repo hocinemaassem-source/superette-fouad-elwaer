@@ -19,6 +19,8 @@ import {
   normalizeAlgerianPhone,
   roundCurrency,
 } from './creditUtils';
+import { notifyOperation } from '../../services/notifier';
+import { sendToGoogleSheetsBackup } from '../../services/sheetsBackup';
 
 function ensureDb() {
   if (!isFirebaseConfigured || !db) {
@@ -97,7 +99,7 @@ export async function recordCreditTransaction({
   const customerRef = doc(firestore, COLLECTIONS.CUSTOMERS, customerId);
   const txRef = doc(collection(firestore, COLLECTIONS.CREDIT_TRANSACTIONS));
 
-  return runTransaction(firestore, async (transaction) => {
+  const result = await runTransaction(firestore, async (transaction) => {
     const customerSnap = await transaction.get(customerRef);
     if (!customerSnap.exists()) {
       throw new Error('حساب الزبون غير موجود في قاعدة البيانات.');
@@ -138,8 +140,31 @@ export async function recordCreditTransaction({
     return {
       transactionId: txRef.id,
       nextBalance,
+      customerName,
     };
   });
+
+  const isPayment = type === CREDIT_TX_TYPES.PAYMENT;
+  void notifyOperation({
+    operationLabel: isPayment ? 'تسديد كريدي' : 'كريدي جديد',
+    staffName: profile.name,
+    amount: numericAmount,
+    details: `${result.customerName} (الرصيد الجديد: ${result.nextBalance} دج)`,
+  });
+
+  void sendToGoogleSheetsBackup({
+    type: isPayment ? 'CREDIT_PAYMENT' : 'CREDIT_DEBT',
+    staffName: profile.name,
+    title: result.customerName,
+    amount: numericAmount,
+    remaining: result.nextBalance,
+    note: String(note || '').trim(),
+  });
+
+  return {
+    transactionId: result.transactionId,
+    nextBalance: result.nextBalance,
+  };
 }
 
 /**
@@ -168,6 +193,13 @@ export async function submitCorrectionRequest({
     createdBy: profile.uid,
     createdByName: profile.name,
     createdAt: serverTimestamp(),
+  });
+
+  void notifyOperation({
+    operationLabel: 'طلب تصحيح عملية',
+    staffName: profile.name,
+    amount: null,
+    details: cleanReason,
   });
 
   return docRef.id;

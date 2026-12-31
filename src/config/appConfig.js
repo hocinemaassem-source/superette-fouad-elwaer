@@ -10,6 +10,10 @@ export const APP_CONFIG = {
   MAX_LOGO_BASE64_LENGTH: 140000, // Base64 string ceiling matching firestore.rules
   LOGO_MAX_DIMENSION: 256,
   DEFAULT_CREDIT_LIMIT: 5000,
+  RECEIPT_MAX_WIDTH: 800,
+  RECEIPT_JPEG_QUALITY: 0.6,
+  RECEIPT_MAX_BYTES: 120 * 1024, // Target <120KB for Spark-plan Firestore
+  RECEIPT_MAX_BASE64_LENGTH: 165000,
 };
 
 export const CREDIT_TX_TYPES = {
@@ -44,6 +48,8 @@ export const SETTINGS_DOCS = {
   BRANDING: 'branding',
   BOOTSTRAP: 'bootstrap',
   CREDITS: 'credits',
+  NOTIFICATIONS: 'notifications',
+  BACKUP: 'backup',
 };
 
 export const STORAGE_KEYS = {

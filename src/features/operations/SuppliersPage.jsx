@@ -1,0 +1,479 @@
+import { useMemo, useRef, useState } from 'react';
+import { Truck, Camera, Image as ImageIcon, PlusCircle, X, Trash2 } from 'lucide-react';
+import { APP_CONFIG, COLLECTIONS } from '../../config/appConfig';
+import { useAuth } from '../../context/AuthContext';
+import { useBranding } from '../../context/BrandingContext';
+import { useFirestoreCollection } from '../../hooks/useFirestoreCollection';
+import { useToast } from '../../components/ui/ToastContext';
+import { CardSkeleton, StatSkeleton } from '../../components/ui/LoadingSkeleton';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { ErrorBanner } from '../../components/ui/ErrorBanner';
+import { MoneyAmount } from '../../components/ui/LtrValue';
+import {
+  captureNativeReceiptPhoto,
+  compressFileToReceipt,
+  estimateDataUrlBytes,
+  isNativeCameraAvailable,
+} from '../../services/imageCompressor';
+import { createSupplierInvoice, fetchReceiptImage } from './operationsService';
+import {
+  computeRemainingDebt,
+  sumRemainingSupplierDebt,
+  sumTodaysIncomingGoods,
+} from './operationsUtils';
+
+export function SuppliersPage({ profileOverride = null }) {
+  const { profile: authProfile } = useAuth();
+  const profile = profileOverride || authProfile;
+  const { storeName } = useBranding();
+  const { showToast } = useToast();
+
+  const invoicesQuery = useFirestoreCollection(COLLECTIONS.SUPPLIER_INVOICES, {
+    maxItems: 100,
+    orderField: 'createdAt',
+  });
+
+  const fileInputRef = useRef(null);
+  const [showForm, setShowForm] = useState(false);
+  const [supplierName, setSupplierName] = useState('');
+  const [totalAmount, setTotalAmount] = useState('');
+  const [paidAmount, setPaidAmount] = useState('');
+  const [note, setNote] = useState('');
+  const [receiptBase64, setReceiptBase64] = useState('');
+  const [compressing, setCompressing] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState('');
+
+  const [viewingReceipt, setViewingReceipt] = useState({
+    open: false,
+    loading: false,
+    src: '',
+    title: '',
+  });
+
+  const todaysIncoming = useMemo(
+    () => sumTodaysIncomingGoods(invoicesQuery.items),
+    [invoicesQuery.items]
+  );
+
+  const totalRemainingDebt = useMemo(
+    () => sumRemainingSupplierDebt(invoicesQuery.items),
+    [invoicesQuery.items]
+  );
+
+  const previewRemaining = computeRemainingDebt(totalAmount, paidAmount);
+
+  const handleCaptureClick = async () => {
+    setFormError('');
+    if (isNativeCameraAvailable()) {
+      setCompressing(true);
+      try {
+        const compressed = await captureNativeReceiptPhoto();
+        if (compressed) {
+          setReceiptBase64(compressed);
+          showToast({ message: 'تم التقاط وضغط صورة البون بنجاح.', type: 'info' });
+        }
+      } catch (err) {
+        setFormError(err.message || 'تعذّر التقاط صورة البون.');
+      } finally {
+        setCompressing(false);
+      }
+      return;
+    }
+    fileInputRef.current?.click();
+  };
+
+  const handleFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFormError('');
+    setCompressing(true);
+    try {
+      const compressed = await compressFileToReceipt(file);
+      setReceiptBase64(compressed);
+      showToast({ message: 'تم ضغط صورة البون (<120 كيلوبايت) بنجاح.', type: 'info' });
+    } catch (err) {
+      setFormError(err.message || 'تعذّر ضغط الصورة.');
+    } finally {
+      setCompressing(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setFormError('');
+    setSubmitting(true);
+    try {
+      await createSupplierInvoice({
+        supplierName,
+        totalAmount,
+        paidAmount: paidAmount === '' ? 0 : paidAmount,
+        note,
+        receiptBase64,
+        profile,
+        storeName,
+      });
+      showToast({ message: 'تم تسجيل فاتورة المورد بنجاح.', type: 'success' });
+      setSupplierName('');
+      setTotalAmount('');
+      setPaidAmount('');
+      setNote('');
+      setReceiptBase64('');
+      setShowForm(false);
+    } catch (err) {
+      setFormError(err.message || 'تعذّر حفظ فاتورة المورد.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleOpenReceipt = async (invoice) => {
+    setViewingReceipt({
+      open: true,
+      loading: true,
+      src: '',
+      title: invoice.supplierName || 'صورة البون',
+    });
+    try {
+      const src = await fetchReceiptImage(invoice.id);
+      setViewingReceipt((prev) => ({ ...prev, loading: false, src }));
+    } catch {
+      setViewingReceipt({ open: false, loading: false, src: '', title: '' });
+      showToast({ message: 'تعذّر تحميل صورة البون.', type: 'error' });
+    }
+  };
+
+  const isLoading = invoicesQuery.loading && invoicesQuery.items.length === 0;
+
+  return (
+    <div className="space-y-4">
+      {/* Top Summary */}
+      {isLoading ? (
+        <StatSkeleton count={2} />
+      ) : (
+        <section aria-label="ملخص الموردين" className="grid grid-cols-2 gap-3">
+          <div className="rounded-2xl bg-emerald-600 text-white p-3.5 shadow-sm">
+            <p className="text-[11px] font-bold text-emerald-100">إجمالي السلعة الداخلة اليوم</p>
+            <div className="mt-1.5">
+              <MoneyAmount amount={todaysIncoming} className="text-lg text-white" />
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5">
+            <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+              إجمالي ديون الموردين المتبقية
+            </p>
+            <div className="mt-1.5">
+              <MoneyAmount
+                amount={totalRemainingDebt}
+                className="text-lg text-amber-600 dark:text-amber-400"
+              />
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Header + Add Button */}
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-base font-extrabold text-slate-900 dark:text-slate-50">
+          فواتير الموردين والسلعة الداخلة
+        </h2>
+        <button
+          type="button"
+          onClick={() => setShowForm((v) => !v)}
+          className="min-h-[48px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center gap-1.5 transition"
+        >
+          <PlusCircle className="w-4 h-4" aria-hidden="true" />
+          <span>{showForm ? 'إخفاء النموذج' : 'فاتورة جديدة'}</span>
+        </button>
+      </div>
+
+      {/* Add Supplier Invoice Form */}
+      {showForm && (
+        <form
+          onSubmit={handleSubmit}
+          className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 space-y-3.5"
+          noValidate
+        >
+          {formError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-xs font-bold text-rose-800 dark:text-rose-200"
+            >
+              {formError}
+            </div>
+          )}
+
+          <div>
+            <label
+              htmlFor="supplier-name-input"
+              className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+            >
+              اسم المورد *
+            </label>
+            <input
+              id="supplier-name-input"
+              type="text"
+              value={supplierName}
+              onChange={(e) => setSupplierName(e.target.value)}
+              placeholder="مثال: موزع الحليب والمشروبات"
+              maxLength={120}
+              className="w-full min-h-[48px] px-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="supplier-total-input"
+                className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+              >
+                المبلغ الإجمالي ({APP_CONFIG.CURRENCY}) *
+              </label>
+              <input
+                id="supplier-total-input"
+                type="number"
+                inputMode="decimal"
+                dir="ltr"
+                min="1"
+                step="any"
+                value={totalAmount}
+                onChange={(e) => setTotalAmount(e.target.value)}
+                placeholder="0"
+                className="w-full min-h-[48px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-left font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="supplier-paid-input"
+                className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+              >
+                المدفوع نقداً ({APP_CONFIG.CURRENCY})
+              </label>
+              <input
+                id="supplier-paid-input"
+                type="number"
+                inputMode="decimal"
+                dir="ltr"
+                min="0"
+                step="any"
+                value={paidAmount}
+                onChange={(e) => setPaidAmount(e.target.value)}
+                placeholder="0"
+                className="w-full min-h-[48px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-left font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 px-3.5 py-2.5 flex items-center justify-between text-xs">
+            <span className="font-bold text-amber-900 dark:text-amber-200">
+              كريدي المورد المتبقي (تلقائي):
+            </span>
+            <MoneyAmount
+              amount={previewRemaining}
+              className="text-sm text-amber-800 dark:text-amber-300"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="supplier-note-input"
+              className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+            >
+              ملاحظات (اختياري)
+            </label>
+            <input
+              id="supplier-note-input"
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="مثال: 20 صندوق عصير + حليب"
+              maxLength={300}
+              className="w-full min-h-[48px] px-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+          </div>
+
+          {/* Receipt Photo Capture */}
+          <div className="space-y-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={compressing}
+                onClick={handleCaptureClick}
+                className="flex-1 min-h-[48px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold text-xs inline-flex items-center justify-center gap-2"
+              >
+                <Camera className="w-4 h-4 text-emerald-600" aria-hidden="true" />
+                <span>
+                  {compressing
+                    ? 'جاري ضغط صورة البون...'
+                    : receiptBase64
+                      ? 'تغيير صورة البون'
+                      : 'تصوير / إرفاق صورة البون (اختياري)'}
+                </span>
+              </button>
+
+              {receiptBase64 && (
+                <button
+                  type="button"
+                  onClick={() => setReceiptBase64('')}
+                  aria-label="إزالة صورة البون قبل الحفظ"
+                  className="min-w-[48px] min-h-[48px] rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 flex items-center justify-center"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {receiptBase64 && (
+              <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2 flex items-center gap-3">
+                <img
+                  src={receiptBase64}
+                  alt="معاينة صورة البون"
+                  className="w-14 h-14 object-cover rounded-lg shrink-0"
+                />
+                <div className="text-xs text-slate-600 dark:text-slate-300">
+                  <p className="font-bold">صورة البون جاهزة للرفع</p>
+                  <p className="text-[11px] text-slate-400">
+                    الحجم بعد الضغط:{' '}
+                    <span dir="ltr">
+                      {Math.max(1, Math.round(estimateDataUrlBytes(receiptBase64) / 1024))} KB
+                    </span>
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting || compressing}
+            className="w-full min-h-[52px] rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-extrabold text-base transition"
+          >
+            {submitting ? 'جاري تسجيل الفاتورة...' : 'حفظ فاتورة المورد'}
+          </button>
+        </form>
+      )}
+
+      {/* Invoice List */}
+      {isLoading ? (
+        <CardSkeleton count={3} />
+      ) : invoicesQuery.error ? (
+        <ErrorBanner message={invoicesQuery.error} onRetry={invoicesQuery.retry} />
+      ) : invoicesQuery.items.length === 0 ? (
+        <EmptyState
+          icon={Truck}
+          title="لا توجد فواتير موردين بعد"
+          description="سجّل أول فاتورة سلعة داخلة مع المبلغ المدفوع وصورة البون."
+          actionLabel="تسجيل أول فاتورة"
+          onAction={() => setShowForm(true)}
+        />
+      ) : (
+        <ul className="space-y-2.5">
+          {invoicesQuery.items.map((inv) => {
+            const total =
+              typeof inv.totalAmount === 'number' ? inv.totalAmount : Number(inv.amount) || 0;
+            const remaining =
+              typeof inv.remainingDebt === 'number'
+                ? inv.remainingDebt
+                : inv.paid
+                  ? 0
+                  : total;
+
+            return (
+              <li
+                key={inv.id}
+                className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 space-y-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-extrabold text-sm text-slate-900 dark:text-slate-100 truncate">
+                      {inv.supplierName}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                      {inv.note || inv.createdByName || 'فاتورة مورد'}
+                    </p>
+                  </div>
+
+                  <div className="text-end shrink-0">
+                    <MoneyAmount amount={total} className="text-sm text-slate-900 dark:text-slate-50" />
+                    <p className="text-[11px] font-bold mt-0.5">
+                      {remaining > 0 ? (
+                        <span className="text-amber-600 dark:text-amber-400">
+                          متبقي: <MoneyAmount amount={remaining} />
+                        </span>
+                      ) : (
+                        <span className="text-emerald-600 dark:text-emerald-400">مسدّدة بالكامل</span>
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                {inv.hasReceipt && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenReceipt(inv)}
+                    className="min-h-[48px] w-full rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold text-xs inline-flex items-center justify-center gap-1.5"
+                  >
+                    <ImageIcon className="w-4 h-4 text-emerald-600" aria-hidden="true" />
+                    <span>عرض صورة البون</span>
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {/* Lazy Receipt Image Modal */}
+      {viewingReceipt.open && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="font-extrabold text-sm text-slate-900 dark:text-slate-100">
+                صورة البون — {viewingReceipt.title}
+              </h3>
+              <button
+                type="button"
+                onClick={() =>
+                  setViewingReceipt({ open: false, loading: false, src: '', title: '' })
+                }
+                aria-label="إغلاق الصورة"
+                className="min-w-[48px] min-h-[48px] rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {viewingReceipt.loading ? (
+              <CardSkeleton count={1} />
+            ) : viewingReceipt.src ? (
+              <img
+                src={viewingReceipt.src}
+                alt={`بون ${viewingReceipt.title}`}
+                className="w-full max-h-[65vh] object-contain rounded-2xl bg-slate-100 dark:bg-slate-950"
+              />
+            ) : (
+              <p className="text-center text-xs text-slate-500 py-8">
+                لم يتم العثور على صورة البون.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

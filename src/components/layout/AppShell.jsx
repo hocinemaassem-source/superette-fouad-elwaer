@@ -23,10 +23,11 @@ import {
 } from '../views/OwnerViews';
 import {
   StaffQuickAddView,
-  StaffReadOnlyListView,
-  StaffShiftCloseView,
 } from '../views/StaffViews';
 import { CreditLedgerPage } from '../../features/credits/CreditLedgerPage';
+import { SuppliersPage } from '../../features/operations/SuppliersPage';
+import { ExpensesPage } from '../../features/operations/ExpensesPage';
+import { ShiftClosingPage } from '../../features/operations/ShiftClosingPage';
 
 const OWNER_TABS = [
   { id: 'dashboard', label: 'الرئيسية', icon: LayoutDashboard },
@@ -109,43 +110,22 @@ export function AppShell({ profileOverride = null }) {
           <>
             {activeTab === 'dashboard' && <OwnerDashboardView onNavigate={handleNavigate} />}
             {activeTab === 'credits' && <CreditLedgerPage profileOverride={profile} />}
-            {activeTab === 'suppliers' && (
-              <OwnerCollectionView
-                collectionName={COLLECTIONS.SUPPLIER_INVOICES}
-                title="فواتير الموردين"
-                emptyTitle="لا توجد فواتير موردين"
-                emptyDescription="عند تسجيل فاتورة مورد جديدة ستظهر هنا للمتابعة."
-                icon={Truck}
-              />
-            )}
-            {activeTab === 'cash' && (
-              <OwnerCollectionView
-                collectionName={COLLECTIONS.SHIFT_CLOSINGS}
-                title="إغلاقات الصندوق والمناوبات"
-                emptyTitle="لا توجد إغلاقات مسجلة"
-                emptyDescription="تظهر هنا تقارير إغلاق المناوبة اليومية والمبالغ النقدية."
-                icon={Calculator}
-              />
-            )}
+            {activeTab === 'suppliers' && <SuppliersPage profileOverride={profile} />}
+            {activeTab === 'cash' && <ShiftClosingPage profileOverride={profile} />}
             {activeTab === 'more' && (
-              <OwnerMoreView key={moreSubView || 'menu'} initialSubView={moreSubView} />
+              <OwnerMoreView
+                key={moreSubView || 'menu'}
+                initialSubView={moreSubView}
+                profileOverride={profile}
+              />
             )}
           </>
         ) : (
           <>
             {activeTab === 'quick_add' && <StaffQuickAddView />}
             {activeTab === 'credits' && <CreditLedgerPage profileOverride={profile} />}
-            {activeTab === 'expenses' && (
-              <StaffReadOnlyListView
-                collectionName={COLLECTIONS.EXPENSES}
-                title="المصاريف اليومية"
-                emptyTitle="لا توجد مصاريف مسجلة"
-                emptyDescription="سجّل مصاريف المحل اليومية ليراها المالك فوراً."
-                icon={Receipt}
-                onQuickAdd={() => setActiveTab('quick_add')}
-              />
-            )}
-            {activeTab === 'shift' && <StaffShiftCloseView />}
+            {activeTab === 'expenses' && <ExpensesPage profileOverride={profile} />}
+            {activeTab === 'shift' && <ShiftClosingPage profileOverride={profile} />}
           </>
         )}
       </main>
