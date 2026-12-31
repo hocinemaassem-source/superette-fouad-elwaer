@@ -1,0 +1,57 @@
+/**
+ * Centralized white-label configuration and domain constants.
+ */
+export const APP_CONFIG = {
+  APP_NAME: 'سوبيرات فؤاد الواعر',
+  APP_SUBTITLE: 'نظام إدارة السوبيرات والمتابعة عن بُعد',
+  CURRENCY: 'دج',
+  LOCALE: 'ar-DZ',
+  MAX_LOGO_BYTES: 100 * 1024, // 100 KB max Base64 payload
+  LOGO_MAX_DIMENSION: 256,
+};
+
+export const ROLES = {
+  OWNER: 'owner',
+  STAFF: 'staff',
+};
+
+export const ROLE_LABELS = {
+  [ROLES.OWNER]: 'المالك',
+  [ROLES.STAFF]: 'الموظف',
+};
+
+export const COLLECTIONS = {
+  USERS: 'users',
+  SETTINGS: 'settings',
+  CUSTOMERS: 'customers',
+  CREDIT_TRANSACTIONS: 'credit_transactions',
+  SUPPLIER_INVOICES: 'supplier_invoices',
+  RECEIPT_IMAGES: 'receipt_images',
+  EXPENSES: 'expenses',
+  LOW_STOCK: 'low_stock',
+  SHIFT_CLOSINGS: 'shift_closings',
+  CORRECTION_REQUESTS: 'correction_requests',
+};
+
+export const SETTINGS_DOCS = {
+  BRANDING: 'branding',
+  BOOTSTRAP: 'bootstrap',
+};
+
+export const STORAGE_KEYS = {
+  THEME: 'superette_theme_mode',
+  BRANDING: 'superette_branding_cache_v1',
+};
+
+/**
+ * Formats a numeric amount cleanly for Algerian Dinar display (used inside dir="ltr").
+ */
+export function formatAmount(value) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) {
+    return '0';
+  }
+  return new Intl.NumberFormat('fr-DZ', {
+    maximumFractionDigits: 2,
+  }).format(numeric);
+}

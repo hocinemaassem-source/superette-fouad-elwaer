@@ -1,0 +1,385 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - users/{uid}: { uid: string (immutable), name: string (2..100), role: 'owner'|'staff', active: bool, email?: string (<=254), createdAt: timestamp (immutable), updatedAt?: timestamp }
+// - settings/branding: { storeName: string (1..80), logoBase64: string (<=145000), updatedAt: timestamp }
+// - settings/bootstrap: { ownerInitialized: bool (true), initializedAt: timestamp } (immutable once created, zero PII)
+// - customers/{id}: { customerName: string (2..120), phone?: string (<=30), note?: string (<=300), active?: bool, createdBy: string (immutable), createdByName: string (immutable), createdAt: timestamp (immutable), updatedAt?: timestamp }
+// - credit_transactions/{id}: { customerId?: string (immutable, exists in customers), customerName: string (2..120), type: 'credit'|'payment', amount: number (0 < n <= 100000000), note?: string (<=300), createdBy: string (immutable), createdByName: string (immutable), createdAt: timestamp (immutable), updatedAt?: timestamp }
+// - supplier_invoices/{id}: { supplierName: string (2..120), amount: number (0 < n <= 100000000), paid: bool, note?: string (<=300), receiptImageId?: string (<=128), createdBy: string (immutable), createdByName: string (immutable), createdAt: timestamp (immutable), updatedAt?: timestamp }
+// - receipt_images/{id}: { invoiceId?: string (immutable, exists in supplier_invoices), imageBase64: string (10..450000), createdBy: string (immutable), createdByName: string (immutable), createdAt: timestamp (immutable) }
+// - expenses/{id}: { title: string (2..120), amount: number (0 < n <= 100000000), note?: string (<=300), createdBy: string (immutable), createdByName: string (immutable), createdAt: timestamp (immutable), updatedAt?: timestamp }
+// - low_stock/{id}: { itemName: string (2..120), resolved: bool, note?: string (<=300), createdBy: string (immutable), createdByName: string (immutable), createdAt: timestamp (immutable), updatedAt?: timestamp }
+// - shift_closings/{id}: { cashCounted: number (0 <= n <= 100000000), note?: string (<=300), createdBy: string (immutable), createdByName: string (immutable), createdAt: timestamp (immutable), updatedAt?: timestamp }
+// - correction_requests/{id}: { targetCollection: string (allowlisted, immutable), targetDocId: string (1..128, immutable), reason: string (3..400, immutable), status: 'pending'|'approved'|'rejected', ownerNote?: string (<=300), createdBy: string (immutable), createdByName: string (immutable), createdAt: timestamp (immutable), reviewedAt?: timestamp }
+//
+// Access Matrix (Anti-Fraud):
+// - owner (users/{uid}.active == true && role == 'owner'): full read/write/approval across operational collections, users, and settings/branding.
+// - staff (users/{uid}.active == true && role == 'staff'): read active records + create-only on operational collections; update & delete STRICTLY DENIED on all operational collections and settings/*.
+// - unauthenticated: get settings/branding (non-PII logo & store name) and get settings/bootstrap (non-PII ownerInitialized flag only). All other paths denied.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Auth & Role Helpers ----------
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isAuthenticated() && request.auth.token.email_verified == true;
+    }
+
+    // Single pinned verified owner email authorized for one-time first-owner bootstrap.
+    // Update this email when deploying a white-label instance for another store owner.
+    function isBootstrapOwner() {
+      return isEmailVerified()
+        && request.auth.token.email == 'hocinemaassem@gmail.com';
+    }
+
+    function currentUserPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function hasActiveProfile() {
+      return isAuthenticated()
+        && exists(currentUserPath())
+        && get(currentUserPath()).data.active == true;
+    }
+
+    function isOwner() {
+      return hasActiveProfile()
+        && get(currentUserPath()).data.role == 'owner';
+    }
+
+    function isStaff() {
+      return hasActiveProfile()
+        && get(currentUserPath()).data.role == 'staff';
+    }
+
+    function isActiveMember() {
+      return isOwner() || isStaff();
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data)
+        || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNonEmptyString(data, field, maxLen) {
+      return !(field in data)
+        || (data[field] is string && data[field].size() >= 1 && data[field].size() <= maxLen);
+    }
+
+    function isOptionalTimestamp(data, field) {
+      return !(field in data) || data[field] is timestamp;
+    }
+
+    function hasValidAttribution(data) {
+      return data.createdBy is string
+        && data.createdBy.size() >= 1
+        && data.createdBy.size() <= 128
+        && data.createdByName is string
+        && data.createdByName.size() >= 1
+        && data.createdByName.size() <= 100
+        && data.createdAt is timestamp;
+    }
+
+    function isCreatedBySelf(data) {
+      return hasValidAttribution(data)
+        && data.createdBy == request.auth.uid
+        && data.createdByName == get(currentUserPath()).data.name
+        && data.createdAt == request.time
+        && !('updatedAt' in data);
+    }
+
+    // ---------- Schema Validators ----------
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['uid', 'name', 'role', 'active', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'name', 'role', 'active', 'createdAt', 'email', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.name is string
+        && data.name.size() >= 2
+        && data.name.size() <= 100
+        && (data.role == 'owner' || data.role == 'staff')
+        && data.active is bool
+        && data.createdAt is timestamp
+        && isOptionalString(data, 'email', 254)
+        && isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidBranding(data) {
+      return data.keys().hasAll(['storeName', 'logoBase64', 'updatedAt'])
+        && data.keys().hasOnly(['storeName', 'logoBase64', 'updatedAt'])
+        && data.storeName is string
+        && data.storeName.size() >= 1
+        && data.storeName.size() <= 80
+        && data.logoBase64 is string
+        && data.logoBase64.size() <= 145000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['customerName', 'createdBy', 'createdByName', 'createdAt'])
+        && data.keys().hasOnly(['customerName', 'phone', 'note', 'active', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && hasValidAttribution(data)
+        && data.customerName is string
+        && data.customerName.size() >= 2
+        && data.customerName.size() <= 120
+        && isOptionalString(data, 'phone', 30)
+        && isOptionalString(data, 'note', 300)
+        && (!('active' in data) || data.active is bool)
+        && isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidCreditTransaction(data) {
+      return data.keys().hasAll(['customerName', 'type', 'amount', 'createdBy', 'createdByName', 'createdAt'])
+        && data.keys().hasOnly(['customerId', 'customerName', 'type', 'amount', 'note', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && hasValidAttribution(data)
+        && data.customerName is string
+        && data.customerName.size() >= 2
+        && data.customerName.size() <= 120
+        && (data.type == 'credit' || data.type == 'payment')
+        && data.amount is number
+        && data.amount > 0
+        && data.amount <= 100000000
+        && isOptionalNonEmptyString(data, 'customerId', 128)
+        && isOptionalString(data, 'note', 300)
+        && isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidSupplierInvoice(data) {
+      return data.keys().hasAll(['supplierName', 'amount', 'paid', 'createdBy', 'createdByName', 'createdAt'])
+        && data.keys().hasOnly(['supplierName', 'amount', 'paid', 'note', 'receiptImageId', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && hasValidAttribution(data)
+        && data.supplierName is string
+        && data.supplierName.size() >= 2
+        && data.supplierName.size() <= 120
+        && data.amount is number
+        && data.amount > 0
+        && data.amount <= 100000000
+        && data.paid is bool
+        && isOptionalString(data, 'note', 300)
+        && isOptionalNonEmptyString(data, 'receiptImageId', 128)
+        && isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidReceiptImage(data) {
+      return data.keys().hasAll(['imageBase64', 'createdBy', 'createdByName', 'createdAt'])
+        && data.keys().hasOnly(['invoiceId', 'imageBase64', 'createdBy', 'createdByName', 'createdAt'])
+        && hasValidAttribution(data)
+        && data.imageBase64 is string
+        && data.imageBase64.size() >= 10
+        && data.imageBase64.size() <= 450000
+        && isOptionalNonEmptyString(data, 'invoiceId', 128);
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll(['title', 'amount', 'createdBy', 'createdByName', 'createdAt'])
+        && data.keys().hasOnly(['title', 'amount', 'note', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && hasValidAttribution(data)
+        && data.title is string
+        && data.title.size() >= 2
+        && data.title.size() <= 120
+        && data.amount is number
+        && data.amount > 0
+        && data.amount <= 100000000
+        && isOptionalString(data, 'note', 300)
+        && isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidLowStock(data) {
+      return data.keys().hasAll(['itemName', 'resolved', 'createdBy', 'createdByName', 'createdAt'])
+        && data.keys().hasOnly(['itemName', 'resolved', 'note', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && hasValidAttribution(data)
+        && data.itemName is string
+        && data.itemName.size() >= 2
+        && data.itemName.size() <= 120
+        && data.resolved is bool
+        && isOptionalString(data, 'note', 300)
+        && isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidShiftClosing(data) {
+      return data.keys().hasAll(['cashCounted', 'createdBy', 'createdByName', 'createdAt'])
+        && data.keys().hasOnly(['cashCounted', 'note', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && hasValidAttribution(data)
+        && data.cashCounted is number
+        && data.cashCounted >= 0
+        && data.cashCounted <= 100000000
+        && isOptionalString(data, 'note', 300)
+        && isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidCorrectionRequest(data) {
+      return data.keys().hasAll(['targetCollection', 'targetDocId', 'reason', 'status', 'createdBy', 'createdByName', 'createdAt'])
+        && data.keys().hasOnly(['targetCollection', 'targetDocId', 'reason', 'status', 'ownerNote', 'createdBy', 'createdByName', 'createdAt', 'reviewedAt'])
+        && hasValidAttribution(data)
+        && data.targetCollection in ['customers', 'credit_transactions', 'supplier_invoices', 'receipt_images', 'expenses', 'low_stock', 'shift_closings']
+        && data.targetDocId is string
+        && data.targetDocId.size() >= 1
+        && data.targetDocId.size() <= 128
+        && data.reason is string
+        && data.reason.size() >= 3
+        && data.reason.size() <= 400
+        && (data.status == 'pending' || data.status == 'approved' || data.status == 'rejected')
+        && isOptionalString(data, 'ownerNote', 300)
+        && isOptionalTimestamp(data, 'reviewedAt');
+    }
+
+    // ---------- Settings (Explicit Docs Only — No Wildcard Bypass) ----------
+    match /settings/branding {
+      allow get: if true;
+      allow list: if isActiveMember();
+      allow create, update: if isOwner() && isValidBranding(request.resource.data);
+      allow delete: if isOwner();
+    }
+
+    match /settings/bootstrap {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isBootstrapOwner()
+        && !exists(/databases/$(database)/documents/settings/bootstrap)
+        && request.resource.data.keys().hasAll(['ownerInitialized', 'initializedAt'])
+        && request.resource.data.keys().hasOnly(['ownerInitialized', 'initializedAt'])
+        && request.resource.data.ownerInitialized == true
+        && request.resource.data.initializedAt == request.time
+        && existsAfter(currentUserPath())
+        && getAfter(currentUserPath()).data.role == 'owner'
+        && getAfter(currentUserPath()).data.active == true;
+      allow update, delete: if false;
+    }
+
+    // ---------- Users ----------
+    match /users/{userId} {
+      allow get: if isOwner() || (isAuthenticated() && request.auth.uid == userId);
+      allow list: if isOwner();
+      allow create: if (isOwner()
+          && isValidUser(request.resource.data, userId)
+          && !('updatedAt' in request.resource.data))
+        || (isBootstrapOwner()
+          && request.auth.uid == userId
+          && !exists(/databases/$(database)/documents/settings/bootstrap)
+          && existsAfter(/databases/$(database)/documents/settings/bootstrap)
+          && request.resource.data.role == 'owner'
+          && request.resource.data.active == true
+          && request.resource.data.createdAt == request.time
+          && !('updatedAt' in request.resource.data)
+          && isValidUser(request.resource.data, userId));
+      allow update: if isOwner()
+        && isValidUser(request.resource.data, userId)
+        && areImmutableFieldsUnchanged(['uid', 'createdAt'])
+        && (request.auth.uid != userId
+          || (request.resource.data.role == 'owner' && request.resource.data.active == true));
+      allow delete: if isOwner() && request.auth.uid != userId;
+    }
+
+    // ---------- Operational Collections (Anti-Fraud: Staff Create & Read ONLY) ----------
+    match /customers/{customerId} {
+      allow read: if isActiveMember();
+      allow create: if isActiveMember()
+        && isValidCustomer(request.resource.data)
+        && isCreatedBySelf(request.resource.data);
+      allow update: if isOwner()
+        && isValidCustomer(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdBy', 'createdByName', 'createdAt']);
+      allow delete: if isOwner();
+    }
+
+    match /credit_transactions/{txId} {
+      allow read: if isActiveMember();
+      allow create: if isActiveMember()
+        && isValidCreditTransaction(request.resource.data)
+        && isCreatedBySelf(request.resource.data)
+        && (!('customerId' in request.resource.data)
+          || exists(/databases/$(database)/documents/customers/$(request.resource.data.customerId)));
+      allow update: if isOwner()
+        && isValidCreditTransaction(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdBy', 'createdByName', 'createdAt', 'customerId']);
+      allow delete: if isOwner();
+    }
+
+    match /supplier_invoices/{invoiceId} {
+      allow read: if isActiveMember();
+      allow create: if isActiveMember()
+        && isValidSupplierInvoice(request.resource.data)
+        && isCreatedBySelf(request.resource.data)
+        && (!('receiptImageId' in request.resource.data)
+          || exists(/databases/$(database)/documents/receipt_images/$(request.resource.data.receiptImageId)));
+      allow update: if isOwner()
+        && isValidSupplierInvoice(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdBy', 'createdByName', 'createdAt']);
+      allow delete: if isOwner();
+    }
+
+    match /receipt_images/{imageId} {
+      allow read: if isActiveMember();
+      allow create: if isActiveMember()
+        && isValidReceiptImage(request.resource.data)
+        && isCreatedBySelf(request.resource.data)
+        && (!('invoiceId' in request.resource.data)
+          || exists(/databases/$(database)/documents/supplier_invoices/$(request.resource.data.invoiceId)));
+      allow update: if isOwner()
+        && isValidReceiptImage(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdBy', 'createdByName', 'createdAt', 'invoiceId']);
+      allow delete: if isOwner();
+    }
+
+    match /expenses/{expenseId} {
+      allow read: if isActiveMember();
+      allow create: if isActiveMember()
+        && isValidExpense(request.resource.data)
+        && isCreatedBySelf(request.resource.data);
+      allow update: if isOwner()
+        && isValidExpense(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdBy', 'createdByName', 'createdAt']);
+      allow delete: if isOwner();
+    }
+
+    match /low_stock/{itemId} {
+      allow read: if isActiveMember();
+      allow create: if isActiveMember()
+        && isValidLowStock(request.resource.data)
+        && isCreatedBySelf(request.resource.data);
+      allow update: if isOwner()
+        && isValidLowStock(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdBy', 'createdByName', 'createdAt']);
+      allow delete: if isOwner();
+    }
+
+    match /shift_closings/{shiftId} {
+      allow read: if isActiveMember();
+      allow create: if isActiveMember()
+        && isValidShiftClosing(request.resource.data)
+        && isCreatedBySelf(request.resource.data);
+      allow update: if isOwner()
+        && isValidShiftClosing(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdBy', 'createdByName', 'createdAt']);
+      allow delete: if isOwner();
+    }
+
+    match /correction_requests/{requestId} {
+      allow read: if isActiveMember();
+      allow create: if isActiveMember()
+        && isValidCorrectionRequest(request.resource.data)
+        && isCreatedBySelf(request.resource.data)
+        && request.resource.data.status == 'pending'
+        && !('ownerNote' in request.resource.data)
+        && !('reviewedAt' in request.resource.data);
+      allow update: if isOwner()
+        && isValidCorrectionRequest(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdBy', 'createdByName', 'createdAt', 'targetCollection', 'targetDocId', 'reason']);
+      allow delete: if isOwner();
+    }
+
+    // ---------- Default Deny ----------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
