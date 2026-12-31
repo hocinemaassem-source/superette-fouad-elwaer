@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { STORAGE_KEYS } from '../config/appConfig';
 import { getStoredValue, setStoredValue } from '../services/preferencesStorage';
+import { syncNativeStatusBar } from '../services/nativeBridge';
 
 const ThemeContext = createContext({
   theme: 'light',
@@ -17,6 +18,7 @@ function applyThemeToDocument(mode) {
   if (metaTheme) {
     metaTheme.setAttribute('content', dark ? '#020617' : '#059669');
   }
+  void syncNativeStatusBar(dark);
 }
 
 export function ThemeProvider({ children }) {

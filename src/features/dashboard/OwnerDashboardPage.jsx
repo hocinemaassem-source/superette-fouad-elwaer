@@ -1,0 +1,365 @@
+import { useMemo, useState } from 'react';
+import {
+  Wallet,
+  Truck,
+  Receipt,
+  AlertCircle,
+  FileSpreadsheet,
+  Activity,
+  Download,
+} from 'lucide-react';
+import { COLLECTIONS } from '../../config/appConfig';
+import { useFirestoreCollection } from '../../hooks/useFirestoreCollection';
+import { useToast } from '../../components/ui/ToastContext';
+import { CardSkeleton, StatSkeleton } from '../../components/ui/LoadingSkeleton';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { ErrorBanner } from '../../components/ui/ErrorBanner';
+import { MoneyAmount } from '../../components/ui/LtrValue';
+import { sumTotalCredits } from '../credits/creditUtils';
+import { sumRemainingSupplierDebt, sumTodaysExpenses } from '../operations/operationsUtils';
+import { exportReportToCsv } from '../../services/exportCsv';
+import {
+  buildActivityFeed,
+  countUrgentLowStock,
+  filterActivityFeed,
+} from './dashboardUtils';
+
+const TIME_FILTERS = [
+  { id: 'today', label: 'اليوم' },
+  { id: 'week', label: 'هذا الأسبوع' },
+  { id: 'month', label: 'هذا الشهر' },
+];
+
+const EXPORT_BUTTONS = [
+  { id: 'comprehensive', label: 'تقرير شامل' },
+  { id: 'credits', label: 'دفتر الكريدي' },
+  { id: 'suppliers', label: 'فواتير الموردين' },
+  { id: 'expenses', label: 'المصاريف' },
+  { id: 'shifts', label: 'إغلاق الكيسة' },
+];
+
+const KIND_BADGE_STYLES = {
+  payment: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
+  credit: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
+  supplier: 'bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-200',
+  expense: 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300',
+  shift: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200',
+};
+
+export function OwnerDashboardPage({ onNavigate }) {
+  const { showToast } = useToast();
+
+  const customersQuery = useFirestoreCollection(COLLECTIONS.CUSTOMERS, { maxItems: 200 });
+  const txQuery = useFirestoreCollection(COLLECTIONS.CREDIT_TRANSACTIONS, { maxItems: 200 });
+  const invoicesQuery = useFirestoreCollection(COLLECTIONS.SUPPLIER_INVOICES, { maxItems: 150 });
+  const expensesQuery = useFirestoreCollection(COLLECTIONS.EXPENSES, { maxItems: 150 });
+  const lowStockQuery = useFirestoreCollection(COLLECTIONS.LOW_STOCK, { maxItems: 100 });
+  const shiftsQuery = useFirestoreCollection(COLLECTIONS.SHIFT_CLOSINGS, { maxItems: 60 });
+
+  const [timeRange, setTimeRange] = useState('today');
+  const [staffFilter, setStaffFilter] = useState('ALL');
+  const [exportingId, setExportingId] = useState('');
+
+  const isLoading =
+    customersQuery.loading &&
+    txQuery.loading &&
+    invoicesQuery.loading &&
+    expensesQuery.loading;
+
+  const firstError =
+    customersQuery.error ||
+    txQuery.error ||
+    invoicesQuery.error ||
+    expensesQuery.error ||
+    lowStockQuery.error ||
+    shiftsQuery.error;
+
+  const handleRetryAll = () => {
+    customersQuery.retry();
+    txQuery.retry();
+    invoicesQuery.retry();
+    expensesQuery.retry();
+    lowStockQuery.retry();
+    shiftsQuery.retry();
+  };
+
+  const totalCredits = useMemo(
+    () => sumTotalCredits(customersQuery.items),
+    [customersQuery.items]
+  );
+  const totalSupplierDebt = useMemo(
+    () => sumRemainingSupplierDebt(invoicesQuery.items),
+    [invoicesQuery.items]
+  );
+  const todaysExpenses = useMemo(
+    () => sumTodaysExpenses(expensesQuery.items),
+    [expensesQuery.items]
+  );
+  const urgentLowStockCount = useMemo(
+    () => countUrgentLowStock(lowStockQuery.items),
+    [lowStockQuery.items]
+  );
+
+  const allActivities = useMemo(
+    () =>
+      buildActivityFeed({
+        transactions: txQuery.items,
+        invoices: invoicesQuery.items,
+        expenses: expensesQuery.items,
+        shiftClosings: shiftsQuery.items,
+      }),
+    [txQuery.items, invoicesQuery.items, expensesQuery.items, shiftsQuery.items]
+  );
+
+  const staffNames = useMemo(() => {
+    const names = new Set();
+    allActivities.forEach((entry) => {
+      if (entry.staffName) names.add(entry.staffName);
+    });
+    return Array.from(names);
+  }, [allActivities]);
+
+  const filteredActivities = useMemo(
+    () =>
+      filterActivityFeed(allActivities, {
+        range: timeRange,
+        staffName: staffFilter,
+      }),
+    [allActivities, timeRange, staffFilter]
+  );
+
+  const handleExport = async (reportType, label) => {
+    setExportingId(reportType);
+    try {
+      const res = await exportReportToCsv({
+        reportType,
+        customers: customersQuery.items,
+        transactions: txQuery.items,
+        invoices: invoicesQuery.items,
+        expenses: expensesQuery.items,
+        shiftClosings: shiftsQuery.items,
+      });
+      showToast({
+        message: `تم تصدير «${label}» (${res.rowCount} سجل) بنجاح.`,
+        type: 'success',
+      });
+    } catch {
+      showToast({ message: `تعذّر تصدير «${label}».`, type: 'error' });
+    } finally {
+      setExportingId('');
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Top 2x2 KPI Cards */}
+      <section aria-label="المؤشرات الرئيسية">
+        <h2 className="text-base font-extrabold text-slate-900 dark:text-slate-50 mb-3">
+          لوحة متابعة المالك المباشرة
+        </h2>
+
+        {isLoading ? (
+          <StatSkeleton count={4} />
+        ) : firstError ? (
+          <ErrorBanner message={firstError} onRetry={handleRetryAll} />
+        ) : (
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => onNavigate('credits')}
+              className="min-h-[96px] rounded-2xl bg-emerald-600 text-white p-4 text-start flex flex-col justify-between shadow-sm active:scale-[0.98] transition"
+            >
+              <div className="flex items-center justify-between text-emerald-100">
+                <span className="text-[11px] font-bold">إجمالي الكريدي عند الزبائن</span>
+                <Wallet className="w-5 h-5 shrink-0" aria-hidden="true" />
+              </div>
+              <MoneyAmount amount={totalCredits} className="text-lg text-white" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('suppliers')}
+              className="min-h-[96px] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 text-start flex flex-col justify-between active:scale-[0.98] transition"
+            >
+              <div className="flex items-center justify-between text-amber-600 dark:text-amber-400">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                  ديون الموردين
+                </span>
+                <Truck className="w-5 h-5 shrink-0" aria-hidden="true" />
+              </div>
+              <MoneyAmount
+                amount={totalSupplierDebt}
+                className="text-lg text-slate-900 dark:text-slate-50"
+              />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('cash')}
+              className="min-h-[96px] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 text-start flex flex-col justify-between active:scale-[0.98] transition"
+            >
+              <div className="flex items-center justify-between text-amber-600 dark:text-amber-400">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                  مصاريف اليوم
+                </span>
+                <Receipt className="w-5 h-5 shrink-0" aria-hidden="true" />
+              </div>
+              <MoneyAmount
+                amount={todaysExpenses}
+                className="text-lg text-slate-900 dark:text-slate-50"
+              />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('more', 'low_stock')}
+              className="min-h-[96px] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 text-start flex flex-col justify-between active:scale-[0.98] transition"
+            >
+              <div className="flex items-center justify-between text-rose-600 dark:text-rose-400">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                  نواقص عاجلة
+                </span>
+                <AlertCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
+              </div>
+              <span className="text-2xl font-extrabold text-slate-900 dark:text-slate-50 tabular-nums">
+                {urgentLowStockCount}
+              </span>
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* One-Tap Excel / Google Drive CSV Export */}
+      <section
+        aria-label="تصدير الجداول"
+        className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 space-y-3"
+      >
+        <div className="flex items-center gap-2">
+          <FileSpreadsheet className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <div>
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-50">
+              تصدير الجداول (Excel / Drive)
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              ملفات CSV بترميز عربي جاهز للحفظ في Google Drive أو Excel بنقرة واحدة.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {EXPORT_BUTTONS.map((btn) => (
+            <button
+              key={btn.id}
+              type="button"
+              disabled={exportingId === btn.id}
+              onClick={() => handleExport(btn.id, btn.label)}
+              className={`min-h-[48px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                btn.id === 'comprehensive'
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{exportingId === btn.id ? 'جاري التصدير...' : btn.label}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Live Chronological Activity Feed */}
+      <section aria-label="التقرير الفوري المرتب" className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-base font-extrabold text-slate-900 dark:text-slate-50 flex items-center gap-2">
+            <Activity className="w-5 h-5 text-emerald-600" aria-hidden="true" />
+            <span>التقرير الفوري المرتب</span>
+          </h3>
+          <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 tabular-nums">
+            {filteredActivities.length}
+          </span>
+        </div>
+
+        {/* Time & Staff Filters */}
+        <div className="flex flex-wrap items-center gap-2">
+          {TIME_FILTERS.map((tf) => {
+            const active = timeRange === tf.id;
+            return (
+              <button
+                key={tf.id}
+                type="button"
+                onClick={() => setTimeRange(tf.id)}
+                className={`min-h-[48px] px-3.5 rounded-xl text-xs font-bold border transition ${
+                  active
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+                }`}
+              >
+                {tf.label}
+              </button>
+            );
+          })}
+
+          <select
+            aria-label="تصفية حسب العامل"
+            value={staffFilter}
+            onChange={(e) => setStaffFilter(e.target.value)}
+            className="min-h-[48px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-800 dark:text-slate-100"
+          >
+            <option value="ALL">حسب العامل: الكل</option>
+            {staffNames.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {isLoading ? (
+          <CardSkeleton count={3} />
+        ) : filteredActivities.length === 0 ? (
+          <EmptyState
+            icon={Activity}
+            title="لا توجد عمليات في هذه الفترة"
+            description="ستظهر هنا كل عمليات الكريدي، الموردين، المصاريف، وإغلاق الكيسة فور تسجيلها."
+          />
+        ) : (
+          <ul className="space-y-2.5">
+            {filteredActivities.slice(0, 40).map((entry) => (
+              <li
+                key={entry.id}
+                className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md shrink-0 ${
+                        KIND_BADGE_STYLES[entry.kind] || KIND_BADGE_STYLES.supplier
+                      }`}
+                    >
+                      {entry.kindLabel}
+                    </span>
+                    <p className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
+                      {entry.title}
+                    </p>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-1">
+                    العامل: {entry.staffName}
+                    {entry.note ? ` • ${entry.note}` : ''}
+                  </p>
+                </div>
+
+                <MoneyAmount
+                  amount={entry.amount}
+                  className={
+                    entry.kind === 'payment'
+                      ? 'text-sm text-emerald-600 dark:text-emerald-400 shrink-0'
+                      : 'text-sm text-slate-900 dark:text-slate-100 shrink-0'
+                  }
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   Wallet,
@@ -15,19 +15,16 @@ import {
 import { StoreLogo } from '../StoreLogo';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
-import { COLLECTIONS, ROLES, ROLE_LABELS } from '../../config/appConfig';
-import {
-  OwnerDashboardView,
-  OwnerCollectionView,
-  OwnerMoreView,
-} from '../views/OwnerViews';
-import {
-  StaffQuickAddView,
-} from '../views/StaffViews';
+import { useToast } from '../ui/ToastContext';
+import { ROLES, ROLE_LABELS } from '../../config/appConfig';
+import { OwnerMoreView } from '../views/OwnerViews';
+import { StaffQuickAddView } from '../views/StaffViews';
+import { OwnerDashboardPage } from '../../features/dashboard/OwnerDashboardPage';
 import { CreditLedgerPage } from '../../features/credits/CreditLedgerPage';
 import { SuppliersPage } from '../../features/operations/SuppliersPage';
 import { ExpensesPage } from '../../features/operations/ExpensesPage';
 import { ShiftClosingPage } from '../../features/operations/ShiftClosingPage';
+import { hideNativeSplash, registerAndroidBackButton } from '../../services/nativeBridge';
 
 const OWNER_TABS = [
   { id: 'dashboard', label: 'الرئيسية', icon: LayoutDashboard },
@@ -47,18 +44,40 @@ const STAFF_TABS = [
 export function AppShell({ profileOverride = null }) {
   const { profile: authProfile, signOutUser } = useAuth();
   const { isDark, toggleTheme } = useTheme();
+  const { showToast } = useToast();
   const profile = profileOverride || authProfile;
 
   const isOwner = profile?.role === ROLES.OWNER;
   const tabs = isOwner ? OWNER_TABS : STAFF_TABS;
+  const homeTabId = tabs[0].id;
 
-  const [activeTab, setActiveTab] = useState(tabs[0].id);
+  const [activeTab, setActiveTab] = useState(homeTabId);
   const [moreSubView, setMoreSubView] = useState(null);
 
   const handleNavigate = (tabId, subView = null) => {
     setActiveTab(tabId);
     setMoreSubView(subView);
   };
+
+  useEffect(() => {
+    void hideNativeSplash();
+  }, []);
+
+  useEffect(() => {
+    return registerAndroidBackButton({
+      canNavigateBack: () => Boolean(moreSubView) || activeTab !== homeTabId,
+      onNavigateBack: () => {
+        if (moreSubView) {
+          setMoreSubView(null);
+        } else if (activeTab !== homeTabId) {
+          setActiveTab(homeTabId);
+        }
+      },
+      onExitPrompt: () => {
+        showToast({ message: 'اضغط مرة أخرى للخروج من التطبيق.', type: 'info', duration: 2000 });
+      },
+    });
+  }, [activeTab, moreSubView, homeTabId, showToast]);
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
@@ -108,7 +127,7 @@ export function AppShell({ profileOverride = null }) {
       <main className="flex-1 w-full max-w-lg mx-auto px-4 pt-4 pb-nav-safe">
         {isOwner ? (
           <>
-            {activeTab === 'dashboard' && <OwnerDashboardView onNavigate={handleNavigate} />}
+            {activeTab === 'dashboard' && <OwnerDashboardPage onNavigate={handleNavigate} />}
             {activeTab === 'credits' && <CreditLedgerPage profileOverride={profile} />}
             {activeTab === 'suppliers' && <SuppliersPage profileOverride={profile} />}
             {activeTab === 'cash' && <ShiftClosingPage profileOverride={profile} />}

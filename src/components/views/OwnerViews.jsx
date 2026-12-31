@@ -21,6 +21,7 @@ import { ErrorBanner } from '../ui/ErrorBanner';
 import { MoneyAmount, PhoneNumber } from '../ui/LtrValue';
 import { BrandingSettingsView } from '../branding/BrandingSettingsView';
 import { LowStockPage } from '../../features/operations/LowStockPage';
+import { OwnerSettingsPage } from '../../features/settings/OwnerSettingsPage';
 import { useToast } from '../ui/ToastContext';
 
 export function OwnerDashboardView({ onNavigate }) {
@@ -304,36 +305,13 @@ export function OwnerMoreView({ initialSubView = null, profileOverride = null })
           {titles[subView]}
         </h2>
 
-        {subView === 'branding' && <BrandingSettingsView />}
+        {subView === 'branding' && <OwnerSettingsPage initialSection="branding" />}
 
         {subView === 'low_stock' && <LowStockPage profileOverride={profileOverride} />}
 
-        {subView === 'corrections' && (
-          <OwnerCollectionView
-            collectionName={COLLECTIONS.CORRECTION_REQUESTS}
-            title="طلبات التصحيح المعلّقة"
-            emptyTitle="لا توجد طلبات تصحيح"
-            emptyDescription="كل السجلات مطابقة ولا توجد طلبات تعديل بانتظار موافقتك."
-            icon={CheckCircle2}
-          />
-        )}
+        {subView === 'corrections' && <OwnerSettingsPage initialSection="governance" />}
 
-        {subView === 'backups' && (
-          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 space-y-3">
-            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              تُحفظ جميع بياناتك تلقائياً في سحابة Firestore مع تخزين محلي مؤقت للعمل بدون إنترنت.
-              يمكنك التحقق من حالة الاتصال والمزامنة الفعلية الآن.
-            </p>
-            <button
-              type="button"
-              disabled={checkingSync}
-              onClick={handleCheckSync}
-              className="w-full min-h-[48px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-sm transition"
-            >
-              {checkingSync ? 'جاري الفحص...' : 'فحص حالة المزامنة'}
-            </button>
-          </div>
-        )}
+        {subView === 'backups' && <OwnerSettingsPage initialSection="integrations" />}
       </div>
     );
   }
