@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useBranding } from '../context/BrandingContext';
+import defaultLogo from '../assets/store-logo.png';
 
 const SIZE_CLASSES = {
   sm: 'w-10 h-10 rounded-xl',
@@ -46,7 +47,7 @@ function FallbackLogoSvg({ className }) {
 
 /**
  * Reusable dynamic store logo reading from settings/branding (cached locally)
- * with a clean built-in SVG fallback when no custom logo is uploaded yet.
+ * with bundled store-logo.png default and SVG fallback on image error.
  */
 export function StoreLogo({
   size = 'md',
@@ -61,22 +62,22 @@ export function StoreLogo({
 
   const effectiveLogo = logoOverride !== null ? logoOverride : logoBase64;
   const effectiveName = nameOverride !== null ? nameOverride : storeName;
+  const imageSrc = effectiveLogo || defaultLogo;
 
   useEffect(() => {
     setImgFailed(false);
-  }, [effectiveLogo]);
+  }, [imageSrc]);
 
   const boxSize = SIZE_CLASSES[size] || SIZE_CLASSES.md;
-  const hasCustomImage = Boolean(effectiveLogo) && !imgFailed;
 
   return (
     <div className={`inline-flex items-center gap-3 ${className}`}>
       <div
-        className={`${boxSize} shrink-0 overflow-hidden shadow-sm ring-1 ring-slate-200 dark:ring-slate-700 bg-emerald-600 flex items-center justify-center`}
+        className={`${boxSize} shrink-0 overflow-hidden shadow-sm ring-1 ring-slate-200 dark:ring-slate-700 bg-slate-900 flex items-center justify-center`}
       >
-        {hasCustomImage ? (
+        {!imgFailed ? (
           <img
-            src={effectiveLogo}
+            src={imageSrc}
             alt={`شعار ${effectiveName}`}
             className="w-full h-full object-cover"
             onError={() => setImgFailed(true)}

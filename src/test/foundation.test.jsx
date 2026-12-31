@@ -49,13 +49,15 @@ describe('Ticket 1 Foundation — سوبيرات فؤاد الواعر', () => {
     expect(ltrSpans[1].textContent).toBe('0555 12 34 56');
   });
 
-  it('renders StoreLogo SVG fallback by default and custom Base64 image when provided', () => {
+  it('renders bundled store-logo.png by default and custom Base64 image when provided', () => {
     const { rerender } = render(
       <Providers>
         <StoreLogo size="md" showName />
       </Providers>
     );
-    expect(screen.getByRole('img', { name: 'شعار السوبيرات الافتراضي' })).toBeInTheDocument();
+    const defaultImg = screen.getByRole('img', { name: 'شعار سوبيرات فؤاد الواعر' });
+    expect(defaultImg).toBeInTheDocument();
+    expect(defaultImg.getAttribute('src')).toBeTruthy();
     expect(screen.getByText('سوبيرات فؤاد الواعر')).toBeInTheDocument();
 
     const sampleBase64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
