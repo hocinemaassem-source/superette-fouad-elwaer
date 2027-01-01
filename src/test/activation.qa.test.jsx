@@ -1,11 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const mockGetDoc = vi.fn();
 const mockSignOut = vi.fn();
-let activeSnapshotHandler = null;
 
 vi.mock('../firebase/config', () => ({
   isFirebaseConfigured: true,
@@ -27,81 +25,32 @@ vi.mock('firebase/auth', () => ({
 
 vi.mock('firebase/firestore', () => ({
   doc: (_db, col, id) => ({ __collection: col, id }),
-  getDoc: (...args) => mockGetDoc(...args),
+  getDoc: vi.fn().mockResolvedValue({ exists: () => false, data: () => ({}) }),
   setDoc: vi.fn().mockResolvedValue(undefined),
   writeBatch: vi.fn(),
   serverTimestamp: () => ({ __serverTimestamp: true }),
-  onSnapshot: (ref, onNext) => {
-    if (ref?.__collection === 'activation_codes') {
-      activeSnapshotHandler = onNext;
-      onNext({
-        exists: () => true,
-        data: () => ({
-          active: true,
-          usedByDeviceId: 'any-other-phone',
-          label: 'نسخة مرخّصة',
-        }),
-      });
-    } else {
-      onNext({ exists: () => false, data: () => ({}) });
-    }
-    return () => {
-      if (ref?.__collection === 'activation_codes') {
-        activeSnapshotHandler = null;
-      }
-    };
+  onSnapshot: (_ref, onNext) => {
+    onNext({ exists: () => false, data: () => ({}) });
+    return () => {};
   },
 }));
 
 import App from '../App';
-import { ACTIVATION_ERRORS } from '../services/deviceLock';
 
-describe('Activation Gate End-to-End & Remote Revocation QA', () => {
+describe('Activation Gate Bypass QA', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage.clear();
-    activeSnapshotHandler = null;
     mockSignOut.mockResolvedValue(undefined);
   });
 
-  it('blocks unactivated device on ActivationScreen, unlocks on reusable active code, and immediately locks out on active: false', async () => {
-    mockGetDoc.mockImplementation(async (ref) => {
-      if (ref?.__collection === 'activation_codes') {
-        return {
-          exists: () => true,
-          data: () => ({ active: true, usedByDeviceId: 'phone-1', label: 'سوبيرات فؤاد' }),
-        };
-      }
-      return { exists: () => false, data: () => ({}) };
-    });
-
+  it('bypasses ActivationScreen and opens directly to LoginScreen on any fresh device install', async () => {
     render(<App />);
 
-    // 1. Unactivated device is blocked on "تفعيل التطبيق 🔑"
-    expect(await screen.findByRole('heading', { name: /تفعيل التطبيق/ })).toBeInTheDocument();
-    expect(screen.getByText('نسخة مرخّصة • 3 مستخدمين')).toBeInTheDocument();
-
-    // 2. Enter valid reusable code -> unlocks and shows LoginScreen
-    fireEvent.change(screen.getByLabelText('كود التفعيل'), {
-      target: { value: 'FOUAD-1' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'تفعيل الآن' }));
-
     expect(await screen.findByRole('heading', { name: 'تسجيل الدخول' })).toBeInTheDocument();
-
-    // 3. Remote revocation (developer sets active: false) -> immediate lockout + signOut
-    await act(async () => {
-      activeSnapshotHandler({
-        exists: () => true,
-        data: () => ({ active: false }),
-      });
-    });
-
-    expect(await screen.findByRole('heading', { name: /تفعيل التطبيق/ })).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent(ACTIVATION_ERRORS.REVOKED);
-    await waitFor(() => {
-      expect(mockSignOut).toHaveBeenCalledTimes(1);
-    });
+    expect(screen.queryByRole('heading', { name: /تفعيل التطبيق/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('كود التفعيل')).not.toBeInTheDocument();
+    expect(mockSignOut).not.toHaveBeenCalled();
   });
 
   it('confirms firestore.rules & build-apk.yml invariants remain intact', () => {

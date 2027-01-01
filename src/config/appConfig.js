@@ -16,6 +16,11 @@ export const APP_CONFIG = {
   RECEIPT_MAX_BASE64_LENGTH: 165000,
 };
 
+export const ONESIGNAL_APP_ID = 'cea91871-c9c5-484c-b19d-21fa5c9930cb';
+export const ONESIGNAL_REST_API_KEY = String(
+  import.meta.env?.VITE_ONESIGNAL_REST_API_KEY || ''
+).trim();
+
 export const CREDIT_TX_TYPES = {
   DEBT: 'DEBT',
   PAYMENT: 'PAYMENT',

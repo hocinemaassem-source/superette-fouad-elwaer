@@ -1,8 +1,13 @@
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import {
   APP_CONFIG,
+  ONESIGNAL_APP_ID,
+  ONESIGNAL_REST_API_KEY,
   formatAmount,
 } from '../config/appConfig';
 import { hydrateIntegrationsConfig } from './integrationsConfig';
+
+const ONESIGNAL_NOTIFICATIONS_URL = 'https://api.onesignal.com/notifications';
 
 /**
  * Formats the structured Arabic notification message required for Telegram & OneSignal.
@@ -36,15 +41,16 @@ export function formatOperationNotification({
 }
 
 /**
- * Reads Owner's notification settings from centralized `settings/integrations`
+ * Reads Owner's Telegram settings from centralized `settings/integrations`
  * (cached locally in `@capacitor/preferences` / `localStorage`, with legacy fallback).
- * Never hardcodes tokens or keys.
+ * OneSignal always uses the permanently embedded credentials so push notifications
+ * remain active on every fresh install and after clearing app data.
  */
 async function loadNotificationSettings() {
   try {
-    return await hydrateIntegrationsConfig();
+    return (await hydrateIntegrationsConfig()) || {};
   } catch {
-    return null;
+    return {};
   }
 }
 
@@ -52,7 +58,7 @@ async function loadNotificationSettings() {
  * Channel 1: Telegram Bot API dispatch.
  */
 async function sendTelegramMessage({ botToken, chatId, text, fetchImpl = fetch }) {
-  if (!botToken || !chatId) return { channel: 'telegram', skipped: true };
+  if (!botToken || !chatId || !fetchImpl) return { channel: 'telegram', skipped: true };
   const url = `https://api.telegram.org/bot${encodeURIComponent(botToken)}/sendMessage`;
   const response = await fetchImpl(url, {
     method: 'POST',
@@ -96,27 +102,98 @@ function extractOneSignalErrorText(parsedBody, rawText) {
   return String(rawText || '').trim();
 }
 
+function buildOneSignalResult({ ok, status, parsedBody, rawText }) {
+  const detailText = extractOneSignalErrorText(parsedBody, rawText);
+  const normalizedDetail = detailText.toLowerCase();
+  const noSubscribedPlayers =
+    ok &&
+    (normalizedDetail.includes('all included players are not subscribed') ||
+      normalizedDetail.includes('no subscribed players'));
+
+  return {
+    channel: 'onesignal',
+    ok: Boolean(ok),
+    status,
+    noSubscribedPlayers,
+    errorMessage: ok ? '' : detailText || `HTTP ${status}`,
+    rawMessage: detailText,
+  };
+}
+
 /**
  * Channel 2: OneSignal REST API push notification dispatch.
+ * Uses CapacitorHttp.post on native Android to bypass WebView CORS restrictions
+ * ("Failed to fetch"), with standard fetch fallback on web browsers.
  */
-export async function sendOneSignalPush({ appId, restKey, title, body, fetchImpl = fetch }) {
-  const cleanAppId = String(appId || '').trim();
-  const cleanKey = String(restKey || '').trim();
+export async function sendOneSignalPush({
+  appId = ONESIGNAL_APP_ID,
+  restKey = ONESIGNAL_REST_API_KEY,
+  title,
+  body,
+  fetchImpl = typeof fetch !== 'undefined' ? fetch : null,
+  capacitorHttpImpl = CapacitorHttp,
+  isNativeOverride = null,
+}) {
+  const cleanAppId = String(appId || '').trim() || ONESIGNAL_APP_ID;
+  const cleanKey = String(restKey || '').trim() || ONESIGNAL_REST_API_KEY;
   if (!cleanAppId || !cleanKey) return { channel: 'onesignal', skipped: true };
 
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: buildOneSignalAuthHeader(cleanKey),
+  };
+  const payload = {
+    app_id: cleanAppId,
+    included_segments: ['Total Subscriptions'],
+    headings: { ar: title, en: title },
+    contents: { ar: body, en: body },
+  };
+
+  const isNative =
+    isNativeOverride !== null ? Boolean(isNativeOverride) : Capacitor.isNativePlatform();
+
   try {
-    const response = await fetchImpl('https://api.onesignal.com/notifications', {
+    if (isNative && capacitorHttpImpl && typeof capacitorHttpImpl.post === 'function') {
+      const response = await capacitorHttpImpl.post({
+        url: ONESIGNAL_NOTIFICATIONS_URL,
+        headers,
+        data: payload,
+      });
+
+      const status = Number(response?.status || 0);
+      const ok = status >= 200 && status < 300;
+      let parsedBody = null;
+      let rawText = '';
+
+      if (response?.data && typeof response.data === 'object') {
+        parsedBody = response.data;
+        rawText = JSON.stringify(response.data);
+      } else if (typeof response?.data === 'string') {
+        rawText = response.data;
+        try {
+          parsedBody = rawText ? JSON.parse(rawText) : null;
+        } catch {
+          // Keep rawText if body is not valid JSON
+        }
+      }
+
+      return buildOneSignalResult({ ok, status, parsedBody, rawText });
+    }
+
+    if (!fetchImpl) {
+      return {
+        channel: 'onesignal',
+        ok: false,
+        status: 0,
+        noSubscribedPlayers: false,
+        errorMessage: 'عميل الشبكة غير متاح.',
+      };
+    }
+
+    const response = await fetchImpl(ONESIGNAL_NOTIFICATIONS_URL, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: buildOneSignalAuthHeader(cleanKey),
-      },
-      body: JSON.stringify({
-        app_id: cleanAppId,
-        included_segments: ['Total Subscriptions'],
-        headings: { ar: title, en: title },
-        contents: { ar: body, en: body },
-      }),
+      headers,
+      body: JSON.stringify(payload),
     });
 
     let rawText = '';
@@ -134,21 +211,12 @@ export async function sendOneSignalPush({ appId, restKey, title, body, fetchImpl
       // Keep rawText if body is not valid JSON
     }
 
-    const detailText = extractOneSignalErrorText(parsedBody, rawText);
-    const normalizedDetail = detailText.toLowerCase();
-    const noSubscribedPlayers =
-      response.ok &&
-      (normalizedDetail.includes('all included players are not subscribed') ||
-        normalizedDetail.includes('no subscribed players'));
-
-    return {
-      channel: 'onesignal',
+    return buildOneSignalResult({
       ok: Boolean(response.ok),
       status: response.status,
-      noSubscribedPlayers,
-      errorMessage: response.ok ? '' : detailText || `HTTP ${response.status}`,
-      rawMessage: detailText,
-    };
+      parsedBody,
+      rawText,
+    });
   } catch (err) {
     return {
       channel: 'onesignal',
@@ -161,18 +229,24 @@ export async function sendOneSignalPush({ appId, restKey, title, body, fetchImpl
 }
 
 /**
- * Non-blocking Dual Instant Notification Engine (Telegram + OneSignal).
+ * Non-blocking Dual Instant Notification Engine (Telegram + Permanent OneSignal).
  * Never throws so a failed notification never blocks saving data to Firestore.
  */
 export async function notifyOperation(
   { operationLabel, storeName, staffName, amount, details, timestamp },
-  { settingsOverride = null, fetchImpl = typeof fetch !== 'undefined' ? fetch : null } = {}
+  {
+    settingsOverride = null,
+    fetchImpl = typeof fetch !== 'undefined' ? fetch : null,
+    capacitorHttpImpl = CapacitorHttp,
+    isNativeOverride = null,
+  } = {}
 ) {
   try {
-    if (!fetchImpl) return { dispatched: false, results: [] };
+    const isNative =
+      isNativeOverride !== null ? Boolean(isNativeOverride) : Capacitor.isNativePlatform();
+    if (!fetchImpl && !isNative) return { dispatched: false, results: [] };
 
-    const settings = settingsOverride || (await loadNotificationSettings());
-    if (!settings) return { dispatched: false, results: [] };
+    const settings = settingsOverride || (await loadNotificationSettings()) || {};
 
     const formatted = formatOperationNotification({
       operationLabel,
@@ -192,15 +266,15 @@ export async function notifyOperation(
             text: formatted.fullText,
             fetchImpl,
           }),
-      settings.oneSignalEnabled === false
-        ? Promise.resolve({ channel: 'onesignal', skipped: true })
-        : sendOneSignalPush({
-            appId: settings.oneSignalAppId,
-            restKey: settings.oneSignalRestKey,
-            title: formatted.title,
-            body: formatted.body,
-            fetchImpl,
-          }),
+      sendOneSignalPush({
+        appId: settings.oneSignalAppId || ONESIGNAL_APP_ID,
+        restKey: settings.oneSignalRestKey || ONESIGNAL_REST_API_KEY,
+        title: formatted.title,
+        body: formatted.body,
+        fetchImpl,
+        capacitorHttpImpl,
+        isNativeOverride: isNative,
+      }),
     ]);
 
     return {

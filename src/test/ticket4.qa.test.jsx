@@ -151,22 +151,38 @@ describe('Ticket 4 Strict QA & APK Readiness Audit', () => {
     // Logo section renders StoreLogo & store name input
     expect(screen.getByLabelText('اسم السوبيرات')).toBeInTheDocument();
 
-    // Switch to Integrations: wait for loading to settle, developer fields must be hidden by default
-    fireEvent.click(screen.getByRole('button', { name: /الإشعارات وDrive/ }));
-    const advancedBtn = await screen.findByRole('button', {
-      name: /إعدادات الربط المتقدمة \(للمطور\)/,
-    });
-    expect(screen.queryByLabelText('Telegram Bot Token')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('OneSignal App ID')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('رابط Google Apps Script Webhook')).not.toBeInTheDocument();
-
-    // Expand collapsed developer section -> fields & Test buttons appear
-    fireEvent.click(advancedBtn);
-    expect(screen.getByLabelText('Telegram Bot Token')).toBeInTheDocument();
-    expect(screen.getByLabelText('OneSignal App ID')).toBeInTheDocument();
+    // Switch to Integrations: Telegram & Google Drive are editable directly; OneSignal is permanently hidden
+    fireEvent.click(screen.getByRole('button', { name: /Telegram وDrive/ }));
+    expect(await screen.findByLabelText('Telegram Bot Token')).toBeInTheDocument();
+    expect(screen.getByLabelText('Telegram Chat ID')).toBeInTheDocument();
     expect(screen.getByLabelText('رابط Google Apps Script Webhook')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /اختبار الاتصال \(Telegram\)/ })).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'اختبار الاتصال' }).length).toBe(2);
+    expect(screen.getByRole('button', { name: 'اختبار الاتصال' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('OneSignal App ID')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('OneSignal REST API Key')).not.toBeInTheDocument();
+    expect(screen.queryByText(/OneSignal/i)).not.toBeInTheDocument();
+
+    // Save Telegram settings -> writes to settings/integrations without OneSignal keys
+    fireEvent.change(screen.getByLabelText('Telegram Bot Token'), {
+      target: { value: '123456:TEST_TOKEN' },
+    });
+    fireEvent.change(screen.getByLabelText('Telegram Chat ID'), {
+      target: { value: '987654321' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ Telegram' }));
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'integrations', __collection: COLLECTIONS.SETTINGS }),
+        expect.objectContaining({
+          telegramBotToken: '123456:TEST_TOKEN',
+          telegramChatId: '987654321',
+        }),
+        { merge: true }
+      );
+    });
+    const savedPayload = mockSetDoc.mock.calls[0][1];
+    expect(savedPayload).not.toHaveProperty('oneSignalAppId');
+    expect(savedPayload).not.toHaveProperty('oneSignalRestKey');
 
     // Switch to Governance -> approve correction request
     fireEvent.click(screen.getByRole('button', { name: /الحوكمة والموظفون/ }));

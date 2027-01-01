@@ -2,19 +2,17 @@ import { useEffect } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
 import { BrandingProvider } from './context/BrandingContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { ActivationProvider, useActivation } from './context/ActivationContext';
 import { ToastProvider, useToast } from './components/ui/ToastContext';
 import { AppSplash } from './components/ui/LoadingSkeleton';
-import { ActivationScreen } from './features/auth/ActivationScreen';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { StaffWaitingScreen } from './components/auth/StaffWaitingScreen';
 import { AppShell } from './components/layout/AppShell';
 import { ErrorBanner } from './components/ui/ErrorBanner';
 import { StoreLogo } from './components/StoreLogo';
 import { ROLES } from './config/appConfig';
+import { initOneSignalNative } from './services/oneSignalNative';
 
 function AppContent() {
-  const { isActivated, checkingActivation } = useActivation();
   const {
     user,
     profile,
@@ -29,19 +27,15 @@ function AppContent() {
   const { showToast } = useToast();
 
   useEffect(() => {
+    void initOneSignalNative();
+  }, []);
+
+  useEffect(() => {
     if (sessionNotice) {
       showToast({ message: sessionNotice, type: 'error', duration: 6000 });
       clearSessionNotice();
     }
   }, [sessionNotice, showToast, clearSessionNotice]);
-
-  if (checkingActivation) {
-    return <AppSplash message="جاري التحقق من تفعيل الجهاز..." />;
-  }
-
-  if (!isActivated) {
-    return <ActivationScreen />;
-  }
 
   if (loading) {
     return <AppSplash message="جاري التحقق من الجلسة..." />;
@@ -82,22 +76,13 @@ function AppContent() {
   return <AppShell />;
 }
 
-function ActivationGateWrapper() {
-  const { signOutUser } = useAuth();
-  return (
-    <ActivationProvider onRevokedCallback={signOutUser}>
-      <AppContent />
-    </ActivationProvider>
-  );
-}
-
 export default function App() {
   return (
     <ThemeProvider>
       <ToastProvider>
         <BrandingProvider>
           <AuthProvider>
-            <ActivationGateWrapper />
+            <AppContent />
           </AuthProvider>
         </BrandingProvider>
       </ToastProvider>

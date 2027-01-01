@@ -27,7 +27,9 @@ export function normalizeIntegrationsConfig(raw = {}) {
     telegramChatId: String(src.telegramChatId ?? src.chatId ?? '').trim(),
     oneSignalAppId: String(src.oneSignalAppId ?? src.appId ?? '').trim(),
     oneSignalRestKey: String(src.oneSignalRestKey ?? src.restApiKey ?? '').trim(),
-    googleSheetsWebhookUrl: String(src.googleSheetsWebhookUrl ?? src.appsScriptWebhook ?? '').trim(),
+    googleSheetsWebhookUrl: String(
+      src.googleSheetsWebhookUrl ?? src.driveWebhookUrl ?? src.appsScriptWebhook ?? ''
+    ).trim(),
     telegramEnabled: src.telegramEnabled !== false,
     oneSignalEnabled: src.oneSignalEnabled !== false,
     sheetsBackupEnabled: src.sheetsBackupEnabled !== false,
@@ -201,14 +203,18 @@ export async function saveIntegrationsConfig(partialConfig) {
     throw new Error('يجب أن يبدأ رابط Google Sheets بـ https://');
   }
 
-  await setDoc(
-    doc(db, COLLECTIONS.SETTINGS, SETTINGS_DOCS.INTEGRATIONS),
-    {
-      ...merged,
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true }
-  );
+  const payload = {
+    telegramBotToken: merged.telegramBotToken,
+    telegramChatId: merged.telegramChatId,
+    googleSheetsWebhookUrl: merged.googleSheetsWebhookUrl,
+    telegramEnabled: merged.telegramEnabled,
+    sheetsBackupEnabled: merged.sheetsBackupEnabled,
+    updatedAt: serverTimestamp(),
+  };
+
+  await setDoc(doc(db, COLLECTIONS.SETTINGS, SETTINGS_DOCS.INTEGRATIONS), payload, {
+    merge: true,
+  });
 
   return await writeCachedIntegrations(merged);
 }

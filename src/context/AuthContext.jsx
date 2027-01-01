@@ -17,6 +17,7 @@ import {
 import { auth, db, isFirebaseConfigured } from '../firebase/config';
 import { COLLECTIONS, ROLES, SETTINGS_DOCS, STORAGE_KEYS } from '../config/appConfig';
 import { getStoredValue, setStoredValue } from '../services/preferencesStorage';
+import { tagOneSignalUserRole } from '../services/oneSignalNative';
 
 export const STAFF_ACCESS_DENIED_MESSAGE =
   'تم رفض الطلب أو إلغاء صلاحية الدخول من طرف المالك.';
@@ -338,6 +339,12 @@ export function AuthProvider({ children }) {
       unsubDoc();
     };
   }, [user, retryNonce]);
+
+  useEffect(() => {
+    if (profile?.role) {
+      void tagOneSignalUserRole(profile.role, profile.uid);
+    }
+  }, [profile?.role, profile?.uid]);
 
   const signIn = useCallback(async (email, password) => {
     if (!isFirebaseConfigured || !auth) {
