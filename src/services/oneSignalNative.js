@@ -19,6 +19,7 @@ let boundSubscriptionHandler = null;
 const diagnosticSubscribers = new Set();
 
 let latestDiagnostics = {
+  pluginDetected: false,
   permissionGranted: false,
   optedIn: false,
   subscriptionId: '',
@@ -102,22 +103,26 @@ function ensureInternalListeners(plugin) {
   };
 
   let attachedAny = false;
-  try {
-    if (typeof plugin.Notifications?.addEventListener === 'function') {
+  if (typeof plugin.Notifications?.addEventListener === 'function') {
+    try {
       plugin.Notifications.addEventListener('permissionChange', boundPermissionHandler);
       attachedAny = true;
+    } catch (err) {
+      boundPermissionHandler = null;
+      recordError('addPermissionListener', err);
     }
-    if (typeof plugin.User?.pushSubscription?.addEventListener === 'function') {
+  }
+  if (typeof plugin.User?.pushSubscription?.addEventListener === 'function') {
+    try {
       plugin.User.pushSubscription.addEventListener('change', boundSubscriptionHandler);
       attachedAny = true;
+    } catch (err) {
+      boundSubscriptionHandler = null;
+      recordError('addSubscriptionListener', err);
     }
-    if (attachedAny) {
-      boundPlugin = plugin;
-    }
-  } catch (err) {
-    boundPermissionHandler = null;
-    boundSubscriptionHandler = null;
-    recordError('addEventListener', err);
+  }
+  if (attachedAny) {
+    boundPlugin = plugin;
   }
 }
 
@@ -204,6 +209,7 @@ export function resetOneSignalNativeState() {
   pendingRole = null;
   pendingExternalId = null;
   latestDiagnostics = {
+    pluginDetected: false,
     permissionGranted: false,
     optedIn: false,
     subscriptionId: '',
@@ -226,7 +232,7 @@ export async function initOneSignalNative({
   isNativeOverride = null,
 } = {}) {
   if (!isNativePlatform(isNativeOverride)) {
-    return { supported: false, initialized: false, lastError: '' };
+    return { supported: false, pluginDetected: false, initialized: false, lastError: '' };
   }
 
   const cleanAppId = String(appId || ONESIGNAL_APP_ID).trim();
@@ -235,7 +241,12 @@ export async function initOneSignalNative({
     if (!pluginOverride) {
       scheduleInitOnDeviceReady({ appId: cleanAppId, role, externalId });
     }
-    return { supported: false, initialized: false, lastError };
+    return {
+      supported: false,
+      pluginDetected: Boolean(plugin),
+      initialized: false,
+      lastError,
+    };
   }
 
   try {
@@ -288,6 +299,7 @@ export async function initOneSignalNative({
 
     return {
       supported: true,
+      pluginDetected: true,
       initialized: true,
       permissionGranted,
       role: cleanRole || lastTaggedRole || null,
@@ -295,7 +307,7 @@ export async function initOneSignalNative({
     };
   } catch (err) {
     const message = recordError('initialize', err);
-    return { supported: true, initialized: false, lastError: message };
+    return { supported: true, pluginDetected: true, initialized: false, lastError: message };
   }
 }
 
@@ -349,6 +361,7 @@ export async function getOneSignalDiagnostics({
   if (!isNative) {
     return {
       supported: false,
+      pluginDetected: false,
       initialized: false,
       permissionGranted: false,
       optedIn: false,
@@ -363,6 +376,7 @@ export async function getOneSignalDiagnostics({
   if (!plugin) {
     return {
       supported: true,
+      pluginDetected: false,
       initialized: false,
       permissionGranted: latestDiagnostics.permissionGranted,
       optedIn: latestDiagnostics.optedIn,
@@ -422,6 +436,7 @@ export async function getOneSignalDiagnostics({
     }
 
     latestDiagnostics = {
+      pluginDetected: true,
       permissionGranted,
       optedIn,
       subscriptionId,
@@ -430,6 +445,7 @@ export async function getOneSignalDiagnostics({
 
     return {
       supported: true,
+      pluginDetected: true,
       initialized: true,
       permissionGranted,
       optedIn,
@@ -441,6 +457,7 @@ export async function getOneSignalDiagnostics({
     const message = recordError('diagnostics', err);
     return {
       supported: true,
+      pluginDetected: true,
       initialized: Boolean(initializedAppId),
       permissionGranted: latestDiagnostics.permissionGranted,
       optedIn: latestDiagnostics.optedIn,

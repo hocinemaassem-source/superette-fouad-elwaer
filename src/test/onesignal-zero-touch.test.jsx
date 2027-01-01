@@ -337,8 +337,98 @@ describe('OneSignal Zero-Touch Delivery & Native CapacitorHttp Regression', () =
       pluginOverride: mockPlugin,
       isNativeOverride: true,
     });
+    expect(diag.pluginDetected).toBe(true);
     expect(diag.lastError).toContain('FCM service unavailable');
 
     unsubscribe();
+  });
+
+  it('reports pluginDetected accurately and still binds pushSubscription change listener if permission listener throws', async () => {
+    const {
+      getOneSignalDiagnostics,
+      subscribeOneSignalDiagnostics,
+      resetOneSignalNativeState,
+    } = await import('../services/oneSignalNative');
+    resetOneSignalNativeState();
+
+    const missing = await getOneSignalDiagnostics({ isNativeOverride: true });
+    expect(missing.supported).toBe(true);
+    expect(missing.pluginDetected).toBe(false);
+    expect(missing.lastError).toContain('OneSignal Cordova plugin not ready yet');
+
+    const updates = [];
+    const unsubscribe = subscribeOneSignalDiagnostics((u) => updates.push(u), {
+      isNativeOverride: true,
+    });
+
+    let changeHandler = null;
+    const mockPlugin = {
+      Debug: { setLogLevel: vi.fn() },
+      initialize: vi.fn(),
+      Notifications: {
+        addEventListener: vi.fn(() => {
+          throw new Error('permission listener failed');
+        }),
+        getPermissionAsync: vi.fn(async () => true),
+      },
+      User: {
+        pushSubscription: {
+          addEventListener: vi.fn((event, handler) => {
+            if (event === 'change') changeHandler = handler;
+          }),
+          removeEventListener: vi.fn(),
+          getIdAsync: vi.fn(async () => 'sub-ok-1'),
+          getOptedInAsync: vi.fn(async () => true),
+          getTokenAsync: vi.fn(async () => 'tok-ok-1'),
+        },
+      },
+    };
+
+    const diag = await getOneSignalDiagnostics({
+      pluginOverride: mockPlugin,
+      isNativeOverride: true,
+    });
+    expect(diag.pluginDetected).toBe(true);
+    expect(diag.lastError).toContain('permission listener failed');
+    expect(typeof changeHandler).toBe('function');
+
+    changeHandler({
+      current: { id: 'sub-ok-2', token: 'tok-ok-2', optedIn: true },
+    });
+    expect(
+      updates.some(
+        (u) => u.subscriptionId === 'sub-ok-2' && u.tokenPresent === true && u.optedIn === true
+      )
+    ).toBe(true);
+
+    unsubscribe();
+  });
+
+  it('verifies google-services.json, Gradle FCM plugin, and MainActivity native OneSignal init', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const root = process.cwd();
+
+    const gsPath = path.join(root, 'android/app/google-services.json');
+    expect(fs.existsSync(gsPath)).toBe(true);
+    const gsJson = JSON.parse(fs.readFileSync(gsPath, 'utf8'));
+    const pkgNames = (gsJson.client || []).map(
+      (c) => c.client_info?.android_client_info?.package_name
+    );
+    expect(pkgNames).toContain('com.fouadelwaer.superette');
+
+    const rootGradle = fs.readFileSync(path.join(root, 'android/build.gradle'), 'utf8');
+    expect(rootGradle).toContain("com.google.gms:google-services:4.4.2");
+
+    const appGradle = fs.readFileSync(path.join(root, 'android/app/build.gradle'), 'utf8');
+    expect(appGradle).toContain("apply plugin: 'com.google.gms.google-services'");
+
+    const mainActivity = fs.readFileSync(
+      path.join(root, 'android/app/src/main/java/com/fouadelwaer/superette/MainActivity.java'),
+      'utf8'
+    );
+    expect(mainActivity).toContain('OneSignal.initWithContext(this, ONESIGNAL_APP_ID)');
+    expect(mainActivity).toContain('cea91871-c9c5-484c-b19d-21fa5c9930cb');
+    expect(mainActivity).toContain('OneSignal.getUser().getPushSubscription().optIn()');
   });
 });

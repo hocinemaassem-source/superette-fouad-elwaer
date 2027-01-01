@@ -71,6 +71,7 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
   const [enablingPush, setEnablingPush] = useState(false);
   const [pushDiag, setPushDiag] = useState({
     supported: false,
+    pluginDetected: false,
     initialized: false,
     permissionGranted: false,
     optedIn: false,
@@ -380,6 +381,21 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
               </p>
             ) : (
               <div className="space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-600 dark:text-slate-300">
+                    إضافة النظام (Native Plugin):
+                  </span>
+                  <span
+                    className={`font-extrabold px-2.5 py-1 rounded-full ${
+                      pushDiag.pluginDetected
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                        : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                    }`}
+                  >
+                    {pushDiag.pluginDetected ? 'موجود' : 'غير موجود'}
+                  </span>
+                </div>
+
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-slate-600 dark:text-slate-300">
                     إذن الإشعارات:
