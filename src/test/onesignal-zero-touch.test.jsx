@@ -132,4 +132,106 @@ describe('OneSignal Zero-Touch Delivery & Native CapacitorHttp Regression', () =
     expect(mockPlugin.User.addTag).toHaveBeenCalledWith('role', 'staff');
     expect(mockPlugin.login).toHaveBeenCalledWith('uid-staff-2');
   });
+
+  it('resolves Cordova CJS module namespace window.OneSignal.default and logs out cleanly', async () => {
+    const {
+      initOneSignalNative,
+      logoutOneSignalUser,
+      resetOneSignalNativeState,
+    } = await import('../services/oneSignalNative');
+    resetOneSignalNativeState();
+
+    const mockPlugin = {
+      initialize: vi.fn(),
+      login: vi.fn(),
+      logout: vi.fn(),
+      Notifications: {
+        requestPermission: vi.fn().mockRejectedValue(new Error('Dialog interrupted')),
+      },
+      User: {
+        addTag: vi.fn(),
+        pushSubscription: {
+          optIn: vi.fn(),
+        },
+      },
+    };
+    window.OneSignal = { default: mockPlugin };
+
+    const res = await initOneSignalNative({
+      role: 'owner',
+      externalId: 'uid-owner-1',
+      isNativeOverride: true,
+    });
+
+    // Even when requestPermission throws, optIn, login, and addTag still execute
+    expect(res.initialized).toBe(true);
+    expect(mockPlugin.initialize).toHaveBeenCalledWith('cea91871-c9c5-484c-b19d-21fa5c9930cb');
+    expect(mockPlugin.User.pushSubscription.optIn).toHaveBeenCalledTimes(1);
+    expect(mockPlugin.login).toHaveBeenCalledWith('uid-owner-1');
+    expect(mockPlugin.User.addTag).toHaveBeenCalledWith('role', 'owner');
+
+    const out = await logoutOneSignalUser({ isNativeOverride: true });
+    expect(out.loggedOut).toBe(true);
+    expect(mockPlugin.logout).toHaveBeenCalledTimes(1);
+
+    // After logout, signing back in with the same UID calls login again
+    await initOneSignalNative({
+      role: 'owner',
+      externalId: 'uid-owner-1',
+      isNativeOverride: true,
+    });
+    expect(mockPlugin.login).toHaveBeenCalledTimes(2);
+    expect(mockPlugin.Notifications.requestPermission).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads diagnostics and re-triggers requestPermission(true) + optIn() on enableOneSignalNotifications', async () => {
+    const {
+      getOneSignalDiagnostics,
+      enableOneSignalNotifications,
+      resetOneSignalNativeState,
+    } = await import('../services/oneSignalNative');
+    resetOneSignalNativeState();
+
+    let granted = false;
+    let subId = null;
+    const mockPlugin = {
+      initialize: vi.fn(),
+      Notifications: {
+        getPermissionAsync: vi.fn(async () => granted),
+        requestPermission: vi.fn(async () => {
+          granted = true;
+          return true;
+        }),
+      },
+      User: {
+        pushSubscription: {
+          getIdAsync: vi.fn(async () => subId),
+          getOptedInAsync: vi.fn(async () => Boolean(subId)),
+          getTokenAsync: vi.fn(async () => (subId ? 'fcm-token-abc' : null)),
+          optIn: vi.fn(() => {
+            subId = 'sub-uuid-999';
+          }),
+        },
+      },
+    };
+
+    const before = await getOneSignalDiagnostics({
+      pluginOverride: mockPlugin,
+      isNativeOverride: true,
+    });
+    expect(before.permissionGranted).toBe(false);
+    expect(before.subscriptionId).toBe('');
+
+    const after = await enableOneSignalNotifications({
+      pluginOverride: mockPlugin,
+      isNativeOverride: true,
+    });
+    expect(mockPlugin.initialize).toHaveBeenCalledWith('cea91871-c9c5-484c-b19d-21fa5c9930cb');
+    expect(mockPlugin.Notifications.requestPermission).toHaveBeenCalledWith(true);
+    expect(mockPlugin.User.pushSubscription.optIn).toHaveBeenCalledTimes(1);
+    expect(after.permissionGranted).toBe(true);
+    expect(after.subscriptionId).toBe('sub-uuid-999');
+    expect(after.optedIn).toBe(true);
+    expect(after.tokenPresent).toBe(true);
+  });
 });

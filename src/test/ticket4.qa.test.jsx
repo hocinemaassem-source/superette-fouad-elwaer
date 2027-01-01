@@ -151,7 +151,7 @@ describe('Ticket 4 Strict QA & APK Readiness Audit', () => {
     // Logo section renders StoreLogo & store name input
     expect(screen.getByLabelText('اسم السوبيرات')).toBeInTheDocument();
 
-    // Switch to Integrations: Telegram & Google Drive are editable directly; OneSignal is permanently hidden
+    // Switch to Integrations: Telegram & Google Drive are editable; OneSignal secret inputs stay hidden while diagnostic box is visible
     fireEvent.click(screen.getByRole('button', { name: /Telegram وDrive/ }));
     expect(await screen.findByLabelText('Telegram Bot Token')).toBeInTheDocument();
     expect(screen.getByLabelText('Telegram Chat ID')).toBeInTheDocument();
@@ -160,7 +160,8 @@ describe('Ticket 4 Strict QA & APK Readiness Audit', () => {
     expect(screen.getByRole('button', { name: 'اختبار الاتصال' })).toBeInTheDocument();
     expect(screen.queryByLabelText('OneSignal App ID')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('OneSignal REST API Key')).not.toBeInTheDocument();
-    expect(screen.queryByText(/OneSignal/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('حالة إشعارات الدفع OneSignal')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'تفعيل الإشعارات' })).toBeInTheDocument();
 
     // Save Telegram settings -> writes to settings/integrations without OneSignal keys
     fireEvent.change(screen.getByLabelText('Telegram Bot Token'), {

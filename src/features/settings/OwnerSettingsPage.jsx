@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Palette,
   Bell,
+  BellRing,
   ShieldCheck,
   Save,
   Send,
@@ -32,6 +33,11 @@ import {
   hydrateIntegrationsConfig,
   saveIntegrationsConfig,
 } from '../../services/integrationsConfig';
+import {
+  enableOneSignalNotifications,
+  getOneSignalDiagnostics,
+  subscribeOneSignalDiagnostics,
+} from '../../services/oneSignalNative';
 import { updateCreditSettings } from '../credits/creditService';
 
 const SECTIONS = [
@@ -61,6 +67,16 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
   const savingStrict = strictLock.isSubmitting;
   const [testingChannel, setTestingChannel] = useState('');
   const [processingCorrId, setProcessingCorrId] = useState('');
+  const [loadingPushDiag, setLoadingPushDiag] = useState(true);
+  const [enablingPush, setEnablingPush] = useState(false);
+  const [pushDiag, setPushDiag] = useState({
+    supported: false,
+    initialized: false,
+    permissionGranted: false,
+    optedIn: false,
+    subscriptionId: '',
+    tokenPresent: false,
+  });
 
   // Governance live queries
   const correctionsQuery = useFirestoreCollection(COLLECTIONS.CORRECTION_REQUESTS, {
@@ -100,6 +116,66 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    async function loadPushDiag() {
+      try {
+        const status = await getOneSignalDiagnostics();
+        if (active && status) {
+          setPushDiag(status);
+        }
+      } finally {
+        if (active) setLoadingPushDiag(false);
+      }
+    }
+    void loadPushDiag();
+    const unsubscribe = subscribeOneSignalDiagnostics((partial) => {
+      if (!active || !partial) return;
+      setPushDiag((prev) => ({ ...prev, ...partial }));
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const handleEnablePushNotifications = async () => {
+    setEnablingPush(true);
+    try {
+      const next = await enableOneSignalNotifications();
+      setPushDiag(next);
+      await triggerLightHaptic();
+      if (!next.supported) {
+        showToast({
+          message: 'تسجيل إشعارات الدفع يعمل داخل تطبيق Android فقط.',
+          type: 'info',
+        });
+      } else if (next.permissionGranted && next.subscriptionId) {
+        showToast({
+          message: 'تم تفعيل الإشعارات وتسجيل الجهاز بنجاح.',
+          type: 'success',
+        });
+      } else if (next.permissionGranted) {
+        showToast({
+          message: 'تم منح إذن الإشعارات — جاري تسجيل الجهاز لدى OneSignal...',
+          type: 'info',
+        });
+      } else {
+        showToast({
+          message: 'لم يتم منح إذن الإشعارات بعد. يرجى السماح بها من إعدادات الهاتف.',
+          type: 'error',
+        });
+      }
+    } catch {
+      showToast({
+        message: 'تعذّر تفعيل الإشعارات حالياً. يرجى المحاولة مرة أخرى.',
+        type: 'error',
+      });
+    } finally {
+      setEnablingPush(false);
+    }
+  };
 
   const handleSaveTelegram = async (e) => {
     e.preventDefault();
@@ -276,9 +352,72 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
       {/* Section 1: Store Logo & Branding */}
       {section === 'branding' && <BrandingSettingsView />}
 
-      {/* Section 2: Client-Editable Telegram & Google Drive Backup (synced via settings/integrations) */}
+      {/* Section 2: Push Diagnostics + Client-Editable Telegram & Google Drive Backup */}
       {section === 'integrations' && (
         <div className="space-y-4">
+          <section
+            aria-label="حالة إشعارات الدفع OneSignal"
+            className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 space-y-3"
+          >
+            <div className="flex items-center gap-2">
+              <BellRing className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-50">
+                حالة تسجيل إشعارات الهاتف (OneSignal)
+              </h3>
+            </div>
+
+            {loadingPushDiag ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                جاري التحقق من حالة الإشعارات...
+              </p>
+            ) : (
+              <div className="space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-600 dark:text-slate-300">
+                    إذن الإشعارات:
+                  </span>
+                  <span
+                    className={`font-extrabold px-2.5 py-1 rounded-full ${
+                      pushDiag.permissionGranted
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                        : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                    }`}
+                  >
+                    {pushDiag.permissionGranted ? 'نعم' : 'لا'}
+                  </span>
+                </div>
+
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 px-3 py-2 space-y-1">
+                  <p className="font-bold text-slate-600 dark:text-slate-400">
+                    معرّف الاشتراك (Push Subscription ID):
+                  </p>
+                  <p
+                    dir="ltr"
+                    className="font-mono text-[11px] text-slate-900 dark:text-slate-100 break-all text-left select-all"
+                  >
+                    {pushDiag.subscriptionId || 'غير مسجّل بعد'}
+                  </p>
+                </div>
+
+                {!pushDiag.supported && (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    ملاحظة: تسجيل إشعارات الدفع الأصلي يعمل داخل تطبيق Android المثبت.
+                  </p>
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={enablingPush}
+              onClick={handleEnablePushNotifications}
+              className="w-full min-h-[48px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center justify-center gap-2 disabled:opacity-60 transition"
+            >
+              <BellRing className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{enablingPush ? 'جاري التفعيل...' : 'تفعيل الإشعارات'}</span>
+            </button>
+          </section>
+
           {loadingConfig ? (
             <CardSkeleton count={2} />
           ) : (

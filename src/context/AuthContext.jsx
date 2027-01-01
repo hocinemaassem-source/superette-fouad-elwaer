@@ -17,7 +17,7 @@ import {
 import { auth, db, isFirebaseConfigured } from '../firebase/config';
 import { COLLECTIONS, ROLES, SETTINGS_DOCS, STORAGE_KEYS } from '../config/appConfig';
 import { getStoredValue, setStoredValue } from '../services/preferencesStorage';
-import { tagOneSignalUserRole } from '../services/oneSignalNative';
+import { logoutOneSignalUser, tagOneSignalUserRole } from '../services/oneSignalNative';
 
 export const STAFF_ACCESS_DENIED_MESSAGE =
   'تم رفض الطلب أو إلغاء صلاحية الدخول من طرف المالك.';
@@ -238,6 +238,7 @@ export function AuthProvider({ children }) {
                 setSessionNotice('تم تسجيل الدخول بحساب المالك من جهاز آخر.');
                 setProfile(null);
                 setLoading(false);
+                void logoutOneSignalUser();
                 if (auth) void signOut(auth);
               }
               return;
@@ -296,6 +297,7 @@ export function AuthProvider({ children }) {
               setApprovalStatus(remoteStatus || 'revoked');
               setProfile(null);
               setLoading(false);
+              void logoutOneSignalUser();
               if (auth) void signOut(auth);
             }
             return;
@@ -414,6 +416,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const signOutUser = useCallback(async () => {
+    void logoutOneSignalUser();
     if (auth) {
       await signOut(auth);
     }
