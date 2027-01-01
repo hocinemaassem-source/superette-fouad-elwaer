@@ -21,6 +21,7 @@ import {
 } from './creditUtils';
 import { notifyOperation } from '../../services/notifier';
 import { sendToGoogleSheetsBackup } from '../../services/sheetsBackup';
+import { buildAttribution } from '../../utils/listFilters';
 
 function ensureDb() {
   if (!isFirebaseConfigured || !db) {
@@ -63,8 +64,7 @@ export async function createCustomer({
     nextDueDate: String(nextDueDate || '').trim(),
     notes: String(notes || '').trim(),
     active: true,
-    createdBy: profile.uid,
-    createdByName: profile.name,
+    ...buildAttribution(profile),
     createdAt: serverTimestamp(),
   });
 
@@ -121,8 +121,7 @@ export async function recordCreditTransaction({
       note: String(note || '').trim(),
       staffId: profile.uid,
       staffName: profile.name,
-      createdBy: profile.uid,
-      createdByName: profile.name,
+      ...buildAttribution(profile),
       createdAt: serverTimestamp(),
     });
 
@@ -190,8 +189,7 @@ export async function submitCorrectionRequest({
     targetDocId,
     reason: cleanReason,
     status: 'pending',
-    createdBy: profile.uid,
-    createdByName: profile.name,
+    ...buildAttribution(profile),
     createdAt: serverTimestamp(),
   });
 

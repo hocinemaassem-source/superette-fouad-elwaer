@@ -18,6 +18,7 @@ import {
   computeRemainingDebt,
   computeShiftNetSummary,
 } from './operationsUtils';
+import { buildAttribution } from '../../utils/listFilters';
 
 function ensureDb() {
   if (!isFirebaseConfigured || !db) {
@@ -71,8 +72,7 @@ export async function createSupplierInvoice({
     paid: remainingDebt <= 0,
     hasReceipt,
     note: String(note || '').trim(),
-    createdBy: profile.uid,
-    createdByName: profile.name,
+    ...buildAttribution(profile),
     createdAt: serverTimestamp(),
   });
 
@@ -80,8 +80,7 @@ export async function createSupplierInvoice({
     await setDoc(doc(firestore, COLLECTIONS.RECEIPT_IMAGES, invoiceId), {
       invoiceId,
       imageBase64: receiptBase64,
-      createdBy: profile.uid,
-      createdByName: profile.name,
+      ...buildAttribution(profile),
       createdAt: serverTimestamp(),
     });
   }
@@ -141,8 +140,7 @@ export async function createExpense({
     amount: numericAmount,
     note: String(note || '').trim(),
     staffName: profile.name,
-    createdBy: profile.uid,
-    createdByName: profile.name,
+    ...buildAttribution(profile),
     createdAt: serverTimestamp(),
   });
 
@@ -192,8 +190,7 @@ export async function createLowStockItem({
     urgency: cleanUrgency,
     resolved: false,
     note: String(note || '').trim(),
-    createdBy: profile.uid,
-    createdByName: profile.name,
+    ...buildAttribution(profile),
     createdAt: serverTimestamp(),
   });
 
@@ -253,8 +250,7 @@ export async function createShiftClosing({
     todaysExpenses: summary.todaysExpenses,
     netShiftBalance: summary.netShiftBalance,
     note: String(note || '').trim(),
-    createdBy: profile.uid,
-    createdByName: profile.name,
+    ...buildAttribution(profile),
     createdAt: serverTimestamp(),
   });
 

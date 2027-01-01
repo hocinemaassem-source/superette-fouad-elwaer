@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Truck, Camera, Image as ImageIcon, PlusCircle, X, Trash2 } from 'lucide-react';
-import { APP_CONFIG, COLLECTIONS } from '../../config/appConfig';
+import { APP_CONFIG, COLLECTIONS, ROLES } from '../../config/appConfig';
 import { useAuth } from '../../context/AuthContext';
 import { useBranding } from '../../context/BrandingContext';
 import { useFirestoreCollection } from '../../hooks/useFirestoreCollection';
@@ -11,6 +11,9 @@ import { CardSkeleton, StatSkeleton } from '../../components/ui/LoadingSkeleton'
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
 import { MoneyAmount } from '../../components/ui/LtrValue';
+import { SearchDateFilterBar } from '../../components/ui/SearchDateFilterBar';
+import { StaffAttributionBadge } from '../../components/ui/StaffAttributionBadge';
+import { getRecordAuthorName, matchesDateRange } from '../../utils/listFilters';
 import {
   captureNativeReceiptPhoto,
   compressFileToReceipt,
@@ -27,6 +30,7 @@ import {
 export function SuppliersPage({ profileOverride = null }) {
   const { profile: authProfile } = useAuth();
   const profile = profileOverride || authProfile;
+  const isOwner = profile?.role === ROLES.OWNER;
   const { storeName } = useBranding();
   const { showToast } = useToast();
   const { isSubmitting, runWithLock } = useSubmitLock();
@@ -46,6 +50,8 @@ export function SuppliersPage({ profileOverride = null }) {
   const [receiptBase64, setReceiptBase64] = useState('');
   const [compressing, setCompressing] = useState(false);
   const [formError, setFormError] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [dateFilter, setDateFilter] = useState('all');
 
   const [viewingReceipt, setViewingReceipt] = useState({
     open: false,
@@ -63,6 +69,18 @@ export function SuppliersPage({ profileOverride = null }) {
     () => sumRemainingSupplierDebt(invoicesQuery.items),
     [invoicesQuery.items]
   );
+
+  const filteredInvoices = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return invoicesQuery.items.filter((inv) => {
+      if (!matchesDateRange(inv.createdAt, dateFilter)) return false;
+      if (!q) return true;
+      const supplierText = String(inv.supplierName || '').toLowerCase();
+      const noteText = String(inv.note || '').toLowerCase();
+      const authorText = isOwner ? getRecordAuthorName(inv).toLowerCase() : '';
+      return supplierText.includes(q) || noteText.includes(q) || authorText.includes(q);
+    });
+  }, [invoicesQuery.items, searchTerm, dateFilter, isOwner]);
 
   const effectivePaidAmount =
     paymentStatus === 'paid' ? Number(totalAmount) || 0 : paidAmount === '' ? 0 : Number(paidAmount) || 0;
@@ -406,22 +424,53 @@ export function SuppliersPage({ profileOverride = null }) {
         </form>
       )}
 
+      {/* Smart Search & Quick Date Filter Pills */}
+      <SearchDateFilterBar
+        searchTerm={searchTerm}
+        onSearchChange={setSearchTerm}
+        searchPlaceholder={
+          isOwner
+            ? 'بحث باسم المورد، الملاحظة أو العامل...'
+            : 'بحث باسم المورد أو الملاحظة...'
+        }
+        searchLabel="بحث في قائمة الموردين"
+        dateFilter={dateFilter}
+        onDateFilterChange={setDateFilter}
+      />
+
       {/* Invoice List */}
       {isLoading ? (
         <CardSkeleton count={3} />
       ) : invoicesQuery.error ? (
         <ErrorBanner message={invoicesQuery.error} onRetry={invoicesQuery.retry} />
-      ) : invoicesQuery.items.length === 0 ? (
+      ) : filteredInvoices.length === 0 ? (
         <EmptyState
           icon={Truck}
-          title="لا توجد فواتير موردين بعد"
-          description="سجّل أول فاتورة سلعة داخلة مع المبلغ المدفوع وصورة البون."
-          actionLabel="تسجيل أول فاتورة"
-          onAction={() => setShowForm(true)}
+          title={
+            invoicesQuery.items.length === 0
+              ? 'لا توجد فواتير موردين بعد'
+              : 'لا توجد فواتير مطابقة للبحث'
+          }
+          description={
+            invoicesQuery.items.length === 0
+              ? 'سجّل أول فاتورة سلعة داخلة مع المبلغ المدفوع وصورة البون.'
+              : 'جرّب تغيير اسم المورد أو الفترة الزمنية المختارة.'
+          }
+          actionLabel={
+            invoicesQuery.items.length === 0 ? 'تسجيل أول فاتورة' : 'إعادة ضبط التصفية'
+          }
+          onAction={
+            invoicesQuery.items.length === 0
+              ? () => setShowForm(true)
+              : () => {
+                  setSearchTerm('');
+                  setDateFilter('all');
+                }
+          }
         />
       ) : (
         <ul className="space-y-2.5">
-          {invoicesQuery.items.map((inv) => {
+          {filteredInvoices.map((inv) => {
             const total =
               typeof inv.totalAmount === 'number' ? inv.totalAmount : Number(inv.amount) || 0;
             const remaining =
@@ -442,8 +491,9 @@ export function SuppliersPage({ profileOverride = null }) {
                       {inv.supplierName}
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                      {inv.note || inv.createdByName || 'فاتورة مورد'}
+                      {inv.note || 'فاتورة مورد'}
                     </p>
+                    <StaffAttributionBadge record={inv} isOwner={isOwner} className="mt-1.5" />
                   </div>
 
                   <div className="text-end shrink-0">

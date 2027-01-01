@@ -3,6 +3,7 @@ import { X, Flag, MessageCircle, Lock, Send } from 'lucide-react';
 import { CREDIT_TX_TYPES, ROLES } from '../../config/appConfig';
 import { MoneyAmount, PhoneNumber } from '../../components/ui/LtrValue';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { StaffAttributionBadge } from '../../components/ui/StaffAttributionBadge';
 import { useToast } from '../../components/ui/ToastContext';
 import { useBranding } from '../../context/BrandingContext';
 import { useSubmitLock } from '../../hooks/useSubmitLock';
@@ -25,6 +26,7 @@ export function CustomerTransactionsSheet({
 
   if (!open || !customer) return null;
 
+  const isOwner = profile?.role === ROLES.OWNER;
   const isStaff = profile?.role === ROLES.STAFF;
   const customerTxs = transactions.filter((tx) => tx.customerId === customer.id);
   const waUrl = buildWhatsAppReminderUrl({
@@ -151,10 +153,14 @@ export function CustomerTransactionsSheet({
                       <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
                         {tx.note || 'بدون ملاحظة'}
                       </p>
-                      <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
-                        بواسطة: {tx.staffName || tx.createdByName || 'المستخدم'}
-                        {dateLabel ? ` • ${dateLabel}` : ''}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                        <StaffAttributionBadge record={tx} isOwner={isOwner} />
+                        {dateLabel && (
+                          <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                            {dateLabel}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <MoneyAmount

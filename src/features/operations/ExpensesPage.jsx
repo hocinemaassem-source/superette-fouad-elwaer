@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Receipt, PlusCircle } from 'lucide-react';
-import { APP_CONFIG, COLLECTIONS } from '../../config/appConfig';
+import { APP_CONFIG, COLLECTIONS, ROLES } from '../../config/appConfig';
 import { useAuth } from '../../context/AuthContext';
 import { useBranding } from '../../context/BrandingContext';
 import { useFirestoreCollection } from '../../hooks/useFirestoreCollection';
@@ -11,12 +11,16 @@ import { CardSkeleton, StatSkeleton } from '../../components/ui/LoadingSkeleton'
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
 import { MoneyAmount } from '../../components/ui/LtrValue';
+import { SearchDateFilterBar } from '../../components/ui/SearchDateFilterBar';
+import { StaffAttributionBadge } from '../../components/ui/StaffAttributionBadge';
+import { getRecordAuthorName, matchesDateRange } from '../../utils/listFilters';
 import { createExpense } from './operationsService';
 import { EXPENSE_CATEGORIES, sumTodaysExpenses } from './operationsUtils';
 
 export function ExpensesPage({ profileOverride = null }) {
   const { profile: authProfile } = useAuth();
   const profile = profileOverride || authProfile;
+  const isOwner = profile?.role === ROLES.OWNER;
   const { storeName } = useBranding();
   const { showToast } = useToast();
   const { isSubmitting, runWithLock } = useSubmitLock();
@@ -30,11 +34,25 @@ export function ExpensesPage({ profileOverride = null }) {
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [formError, setFormError] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [dateFilter, setDateFilter] = useState('all');
 
   const todaysTotal = useMemo(
     () => sumTodaysExpenses(expensesQuery.items),
     [expensesQuery.items]
   );
+
+  const filteredExpenses = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return expensesQuery.items.filter((exp) => {
+      if (!matchesDateRange(exp.createdAt, dateFilter)) return false;
+      if (!q) return true;
+      const catText = String(exp.category || exp.title || '').toLowerCase();
+      const noteText = String(exp.note || '').toLowerCase();
+      const authorText = isOwner ? getRecordAuthorName(exp).toLowerCase() : '';
+      return catText.includes(q) || noteText.includes(q) || authorText.includes(q);
+    });
+  }, [expensesQuery.items, searchTerm, dateFilter, isOwner]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -172,20 +190,51 @@ export function ExpensesPage({ profileOverride = null }) {
         </button>
       </form>
 
+      {/* Smart Search & Quick Date Filter Pills */}
+      <SearchDateFilterBar
+        searchTerm={searchTerm}
+        onSearchChange={setSearchTerm}
+        searchPlaceholder={
+          isOwner
+            ? 'بحث في المصاريف (الفئة، الملاحظة أو العامل)...'
+            : 'بحث في المصاريف (الفئة أو الملاحظة)...'
+        }
+        searchLabel="بحث في قائمة المصاريف"
+        dateFilter={dateFilter}
+        onDateFilterChange={setDateFilter}
+      />
+
       {/* Expenses History */}
       {isLoading ? (
         <CardSkeleton count={3} />
       ) : expensesQuery.error ? (
         <ErrorBanner message={expensesQuery.error} onRetry={expensesQuery.retry} />
-      ) : expensesQuery.items.length === 0 ? (
+      ) : filteredExpenses.length === 0 ? (
         <EmptyState
           icon={Receipt}
-          title="لا توجد مصاريف مسجلة"
-          description="سجّل مصاريف اليوم لتُحسب تلقائياً في تقرير إغلاق الصندوق."
+          title={
+            expensesQuery.items.length === 0
+              ? 'لا توجد مصاريف مسجلة'
+              : 'لا توجد مصاريف مطابقة للبحث'
+          }
+          description={
+            expensesQuery.items.length === 0
+              ? 'سجّل مصاريف اليوم لتُحسب تلقائياً في تقرير إغلاق الصندوق.'
+              : 'جرّب تغيير كلمة البحث أو الفترة الزمنية المختارة.'
+          }
+          actionLabel={expensesQuery.items.length === 0 ? '' : 'إعادة ضبط التصفية'}
+          onAction={
+            expensesQuery.items.length === 0
+              ? null
+              : () => {
+                  setSearchTerm('');
+                  setDateFilter('all');
+                }
+          }
         />
       ) : (
         <ul className="space-y-2.5">
-          {expensesQuery.items.map((exp) => (
+          {filteredExpenses.map((exp) => (
             <li
               key={exp.id}
               className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 flex items-center justify-between gap-3"
@@ -195,8 +244,9 @@ export function ExpensesPage({ profileOverride = null }) {
                   {exp.category || exp.title || 'مصروف'}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                  {exp.note || exp.staffName || exp.createdByName || 'مسجّل'}
+                  {exp.note || 'مسجّل'}
                 </p>
+                <StaffAttributionBadge record={exp} isOwner={isOwner} className="mt-1.5" />
               </div>
               <MoneyAmount amount={exp.amount} className="text-sm text-amber-700 dark:text-amber-400" />
             </li>
