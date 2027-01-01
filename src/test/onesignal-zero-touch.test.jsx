@@ -233,5 +233,112 @@ describe('OneSignal Zero-Touch Delivery & Native CapacitorHttp Regression', () =
     expect(after.subscriptionId).toBe('sub-uuid-999');
     expect(after.optedIn).toBe(true);
     expect(after.tokenPresent).toBe(true);
+    expect(after.lastError).toBe('');
+  });
+
+  it('sets Debug.setLogLevel(6) before initialize and re-runs initialize on enableOneSignalNotifications', async () => {
+    const {
+      initOneSignalNative,
+      enableOneSignalNotifications,
+      resetOneSignalNativeState,
+    } = await import('../services/oneSignalNative');
+    resetOneSignalNativeState();
+
+    const callOrder = [];
+    const mockPlugin = {
+      Debug: {
+        setLogLevel: vi.fn((level) => callOrder.push(`log:${level}`)),
+      },
+      initialize: vi.fn(() => callOrder.push('init')),
+      Notifications: {
+        getPermissionAsync: vi.fn(async () => true),
+        requestPermission: vi.fn(async () => {
+          callOrder.push('perm');
+          return true;
+        }),
+      },
+      User: {
+        pushSubscription: {
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          getIdAsync: vi.fn(async () => 'sub-123'),
+          getOptedInAsync: vi.fn(async () => true),
+          getTokenAsync: vi.fn(async () => 'fcm-tok-123'),
+          optIn: vi.fn(() => callOrder.push('optIn')),
+        },
+      },
+    };
+
+    await initOneSignalNative({ pluginOverride: mockPlugin, isNativeOverride: true });
+    expect(callOrder.slice(0, 4)).toEqual(['log:6', 'init', 'perm', 'optIn']);
+
+    await enableOneSignalNotifications({ pluginOverride: mockPlugin, isNativeOverride: true });
+    expect(mockPlugin.initialize).toHaveBeenCalledTimes(2);
+    expect(mockPlugin.Notifications.requestPermission).toHaveBeenCalledTimes(2);
+    expect(mockPlugin.User.pushSubscription.optIn).toHaveBeenCalledTimes(2);
+    expect(mockPlugin.Debug.setLogLevel).toHaveBeenCalledWith(6);
+  });
+
+  it('delivers pushSubscription change events even when subscribed before deviceready and records lastError', async () => {
+    const {
+      subscribeOneSignalDiagnostics,
+      getOneSignalDiagnostics,
+      resetOneSignalNativeState,
+    } = await import('../services/oneSignalNative');
+    resetOneSignalNativeState();
+
+    const updates = [];
+    const unsubscribe = subscribeOneSignalDiagnostics((u) => updates.push(u), {
+      isNativeOverride: true,
+    });
+
+    let changeHandler = null;
+    const mockPlugin = {
+      Debug: { setLogLevel: vi.fn() },
+      initialize: vi.fn(),
+      Notifications: {
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        getPermissionAsync: vi.fn(async () => true),
+      },
+      User: {
+        pushSubscription: {
+          addEventListener: vi.fn((event, handler) => {
+            if (event === 'change') changeHandler = handler;
+          }),
+          removeEventListener: vi.fn(),
+          getIdAsync: vi.fn(async () => null),
+          getOptedInAsync: vi.fn(async () => false),
+          getTokenAsync: vi.fn(async () => {
+            throw new Error('FCM service unavailable');
+          }),
+        },
+      },
+    };
+
+    window.plugins = { OneSignal: mockPlugin };
+    document.dispatchEvent(new Event('deviceready'));
+
+    await vi.waitFor(() => {
+      expect(typeof changeHandler).toBe('function');
+    });
+
+    changeHandler({
+      current: { id: 'sub-live-777', token: 'tok-live-abc', optedIn: true },
+    });
+
+    expect(
+      updates.some(
+        (u) => u.subscriptionId === 'sub-live-777' && u.tokenPresent === true && u.optedIn === true
+      )
+    ).toBe(true);
+
+    const diag = await getOneSignalDiagnostics({
+      pluginOverride: mockPlugin,
+      isNativeOverride: true,
+    });
+    expect(diag.lastError).toContain('FCM service unavailable');
+
+    unsubscribe();
   });
 });

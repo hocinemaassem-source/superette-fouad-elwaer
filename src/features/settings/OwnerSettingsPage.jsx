@@ -76,6 +76,7 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
     optedIn: false,
     subscriptionId: '',
     tokenPresent: false,
+    lastError: '',
   });
 
   // Governance live queries
@@ -151,6 +152,11 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
           message: 'تسجيل إشعارات الدفع يعمل داخل تطبيق Android فقط.',
           type: 'info',
         });
+      } else if (next.lastError && !next.subscriptionId) {
+        showToast({
+          message: `حدث خطأ أثناء تفعيل الإشعارات: ${next.lastError}`,
+          type: 'error',
+        });
       } else if (next.permissionGranted && next.subscriptionId) {
         showToast({
           message: 'تم تفعيل الإشعارات وتسجيل الجهاز بنجاح.',
@@ -167,9 +173,11 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
           type: 'error',
         });
       }
-    } catch {
+    } catch (err) {
+      const message = err?.message || 'تعذّر تفعيل الإشعارات حالياً. يرجى المحاولة مرة أخرى.';
+      setPushDiag((prev) => ({ ...prev, lastError: message }));
       showToast({
-        message: 'تعذّر تفعيل الإشعارات حالياً. يرجى المحاولة مرة أخرى.',
+        message,
         type: 'error',
       });
     } finally {
@@ -387,6 +395,21 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
                   </span>
                 </div>
 
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-600 dark:text-slate-300">
+                    حالة التوكن (Push Token):
+                  </span>
+                  <span
+                    className={`font-extrabold px-2.5 py-1 rounded-full ${
+                      pushDiag.tokenPresent
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                        : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                    }`}
+                  >
+                    {pushDiag.tokenPresent ? 'موجود' : 'غير موجود'}
+                  </span>
+                </div>
+
                 <div className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 px-3 py-2 space-y-1">
                   <p className="font-bold text-slate-600 dark:text-slate-400">
                     معرّف الاشتراك (Push Subscription ID):
@@ -398,6 +421,20 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
                     {pushDiag.subscriptionId || 'غير مسجّل بعد'}
                   </p>
                 </div>
+
+                {pushDiag.lastError && (
+                  <div className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 px-3 py-2 space-y-1">
+                    <p className="font-bold text-rose-700 dark:text-rose-300">
+                      آخر خطأ (Last Error):
+                    </p>
+                    <p
+                      dir="ltr"
+                      className="font-mono text-[11px] text-rose-800 dark:text-rose-200 break-all text-left select-all"
+                    >
+                      {pushDiag.lastError}
+                    </p>
+                  </div>
+                )}
 
                 {!pushDiag.supported && (
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">

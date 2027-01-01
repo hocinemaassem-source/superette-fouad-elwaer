@@ -1,16 +1,62 @@
 import { Capacitor } from '@capacitor/core';
 import { ONESIGNAL_APP_ID } from '../config/appConfig';
 
+const ONESIGNAL_VERBOSE_LOG_LEVEL = 6;
+
 let initializedAppId = '';
 let permissionRequested = false;
 let lastTaggedRole = '';
 let lastExternalId = '';
+let lastError = '';
 let waitingForDeviceReady = false;
+let waitingForListenerDeviceReady = false;
 let pendingRole = null;
 let pendingExternalId = null;
+let boundPlugin = null;
+let boundPermissionHandler = null;
+let boundSubscriptionHandler = null;
+
+const diagnosticSubscribers = new Set();
+
+let latestDiagnostics = {
+  permissionGranted: false,
+  optedIn: false,
+  subscriptionId: '',
+  tokenPresent: false,
+};
 
 function isNativePlatform(isNativeOverride = null) {
   return isNativeOverride !== null ? Boolean(isNativeOverride) : Capacitor.isNativePlatform();
+}
+
+function formatErrorMessage(err) {
+  if (!err) return 'Unknown OneSignal error';
+  if (typeof err === 'string') return err.trim() || 'Unknown OneSignal error';
+  if (typeof err.message === 'string' && err.message.trim()) return err.message.trim();
+  try {
+    return JSON.stringify(err);
+  } catch {
+    return String(err);
+  }
+}
+
+function recordError(context, err) {
+  const message = `${context}: ${formatErrorMessage(err)}`;
+  lastError = message;
+  console.error('[OneSignal]', message, err);
+  notifySubscribers({ lastError: message });
+  return message;
+}
+
+function notifySubscribers(partial) {
+  if (!partial || diagnosticSubscribers.size === 0) return;
+  for (const listener of [...diagnosticSubscribers]) {
+    try {
+      listener(partial);
+    } catch {
+      // Ignore individual subscriber errors so other listeners continue receiving updates
+    }
+  }
 }
 
 function resolveOneSignalPlugin(pluginOverride = null) {
@@ -21,6 +67,82 @@ function resolveOneSignalPlugin(pluginOverride = null) {
   const candidate =
     window.plugins?.OneSignal || window.OneSignal?.default || window.OneSignal || null;
   return candidate && typeof candidate.initialize === 'function' ? candidate : null;
+}
+
+function setVerboseLogLevel(plugin) {
+  if (!plugin || typeof plugin.Debug?.setLogLevel !== 'function') return;
+  try {
+    // Level 6 = LogLevel.Verbose for Android Logcat debugging of OneSignal/FCM registration
+    plugin.Debug.setLogLevel(ONESIGNAL_VERBOSE_LOG_LEVEL);
+  } catch (err) {
+    recordError('setLogLevel', err);
+  }
+}
+
+function ensureInternalListeners(plugin) {
+  if (!plugin || boundPlugin === plugin) return;
+
+  detachInternalListeners();
+
+  boundPermissionHandler = (granted) => {
+    const permissionGranted = Boolean(granted);
+    latestDiagnostics = { ...latestDiagnostics, permissionGranted };
+    notifySubscribers({ permissionGranted });
+  };
+
+  boundSubscriptionHandler = (event) => {
+    const current = event?.current || {};
+    const update = {
+      subscriptionId: current.id ? String(current.id).trim() : '',
+      optedIn: Boolean(current.optedIn),
+      tokenPresent: Boolean(current.token && String(current.token).trim()),
+    };
+    latestDiagnostics = { ...latestDiagnostics, ...update };
+    notifySubscribers(update);
+  };
+
+  let attachedAny = false;
+  try {
+    if (typeof plugin.Notifications?.addEventListener === 'function') {
+      plugin.Notifications.addEventListener('permissionChange', boundPermissionHandler);
+      attachedAny = true;
+    }
+    if (typeof plugin.User?.pushSubscription?.addEventListener === 'function') {
+      plugin.User.pushSubscription.addEventListener('change', boundSubscriptionHandler);
+      attachedAny = true;
+    }
+    if (attachedAny) {
+      boundPlugin = plugin;
+    }
+  } catch (err) {
+    boundPermissionHandler = null;
+    boundSubscriptionHandler = null;
+    recordError('addEventListener', err);
+  }
+}
+
+function detachInternalListeners() {
+  if (!boundPlugin) return;
+  try {
+    if (
+      boundPermissionHandler &&
+      typeof boundPlugin.Notifications?.removeEventListener === 'function'
+    ) {
+      boundPlugin.Notifications.removeEventListener('permissionChange', boundPermissionHandler);
+    }
+    if (
+      boundSubscriptionHandler &&
+      typeof boundPlugin.User?.pushSubscription?.removeEventListener === 'function'
+    ) {
+      boundPlugin.User.pushSubscription.removeEventListener('change', boundSubscriptionHandler);
+    }
+  } catch {
+    // Ignore cleanup errors on teardown
+  } finally {
+    boundPlugin = null;
+    boundPermissionHandler = null;
+    boundSubscriptionHandler = null;
+  }
 }
 
 function scheduleInitOnDeviceReady({ appId, role, externalId }) {
@@ -47,21 +169,51 @@ function scheduleInitOnDeviceReady({ appId, role, externalId }) {
   );
 }
 
+function scheduleListenerBindOnDeviceReady() {
+  if (waitingForListenerDeviceReady || typeof document === 'undefined') return;
+  waitingForListenerDeviceReady = true;
+  document.addEventListener(
+    'deviceready',
+    () => {
+      waitingForListenerDeviceReady = false;
+      const plugin = resolveOneSignalPlugin();
+      if (plugin) {
+        ensureInternalListeners(plugin);
+        void getOneSignalDiagnostics().then((status) => {
+          notifySubscribers(status);
+        });
+      }
+    },
+    { once: true }
+  );
+}
+
 /**
  * Resets module state (used in unit tests).
  */
 export function resetOneSignalNativeState() {
+  detachInternalListeners();
+  diagnosticSubscribers.clear();
   initializedAppId = '';
   permissionRequested = false;
   lastTaggedRole = '';
   lastExternalId = '';
+  lastError = '';
   waitingForDeviceReady = false;
+  waitingForListenerDeviceReady = false;
   pendingRole = null;
   pendingExternalId = null;
+  latestDiagnostics = {
+    permissionGranted: false,
+    optedIn: false,
+    subscriptionId: '',
+    tokenPresent: false,
+  };
 }
 
 /**
  * Automatically initializes the OneSignal Cordova native SDK on Android,
+ * enables verbose Logcat logging, listens for push subscription changes,
  * requests Android 13+ notification permission, opts the subscription in,
  * logs the Firebase Auth user UID in, and tags the device role (`owner` | `staff`).
  * Safely no-ops on web or when the native bridge is not yet ready.
@@ -74,7 +226,7 @@ export async function initOneSignalNative({
   isNativeOverride = null,
 } = {}) {
   if (!isNativePlatform(isNativeOverride)) {
-    return { supported: false, initialized: false };
+    return { supported: false, initialized: false, lastError: '' };
   }
 
   const cleanAppId = String(appId || ONESIGNAL_APP_ID).trim();
@@ -83,28 +235,39 @@ export async function initOneSignalNative({
     if (!pluginOverride) {
       scheduleInitOnDeviceReady({ appId: cleanAppId, role, externalId });
     }
-    return { supported: false, initialized: false };
+    return { supported: false, initialized: false, lastError };
   }
 
   try {
     if (initializedAppId !== cleanAppId) {
+      lastError = '';
+      setVerboseLogLevel(plugin);
       plugin.initialize(cleanAppId);
       initializedAppId = cleanAppId;
     }
+
+    ensureInternalListeners(plugin);
 
     let permissionGranted = null;
     if (!permissionRequested && typeof plugin.Notifications?.requestPermission === 'function') {
       permissionRequested = true;
       try {
         permissionGranted = Boolean(await plugin.Notifications.requestPermission(true));
-      } catch {
+        latestDiagnostics = { ...latestDiagnostics, permissionGranted };
+        notifySubscribers({ permissionGranted });
+      } catch (err) {
         // Allow retry if the prompt failed transiently; do not block optIn/login/addTag
         permissionRequested = false;
+        recordError('requestPermission', err);
       }
     }
 
     if (typeof plugin.User?.pushSubscription?.optIn === 'function') {
-      plugin.User.pushSubscription.optIn();
+      try {
+        plugin.User.pushSubscription.optIn();
+      } catch (err) {
+        recordError('optIn', err);
+      }
     }
 
     const cleanExternalId = externalId ? String(externalId).trim() : '';
@@ -128,9 +291,11 @@ export async function initOneSignalNative({
       initialized: true,
       permissionGranted,
       role: cleanRole || lastTaggedRole || null,
+      lastError,
     };
-  } catch {
-    return { supported: true, initialized: false };
+  } catch (err) {
+    const message = recordError('initialize', err);
+    return { supported: true, initialized: false, lastError: message };
   }
 }
 
@@ -165,13 +330,15 @@ export async function logoutOneSignalUser({
   try {
     plugin.logout();
     return { supported: true, loggedOut: true };
-  } catch {
+  } catch (err) {
+    recordError('logout', err);
     return { supported: true, loggedOut: false };
   }
 }
 
 /**
- * Reads live OneSignal native notification permission and push subscription diagnostics.
+ * Reads live OneSignal native notification permission, push subscription ID,
+ * FCM token presence, opt-in status, and last recorded error.
  */
 export async function getOneSignalDiagnostics({
   appId = ONESIGNAL_APP_ID,
@@ -187,6 +354,7 @@ export async function getOneSignalDiagnostics({
       optedIn: false,
       subscriptionId: '',
       tokenPresent: false,
+      lastError: '',
     };
   }
 
@@ -196,42 +364,69 @@ export async function getOneSignalDiagnostics({
     return {
       supported: true,
       initialized: false,
-      permissionGranted: false,
-      optedIn: false,
-      subscriptionId: '',
-      tokenPresent: false,
+      permissionGranted: latestDiagnostics.permissionGranted,
+      optedIn: latestDiagnostics.optedIn,
+      subscriptionId: latestDiagnostics.subscriptionId,
+      tokenPresent: latestDiagnostics.tokenPresent,
+      lastError: lastError || 'OneSignal Cordova plugin not ready yet',
     };
   }
 
   try {
     if (cleanAppId && initializedAppId !== cleanAppId) {
+      setVerboseLogLevel(plugin);
       plugin.initialize(cleanAppId);
       initializedAppId = cleanAppId;
     }
 
-    let permissionGranted = false;
-    if (typeof plugin.Notifications?.getPermissionAsync === 'function') {
-      permissionGranted = Boolean(await plugin.Notifications.getPermissionAsync());
-    } else if (typeof plugin.Notifications?.hasPermission === 'function') {
-      permissionGranted = Boolean(plugin.Notifications.hasPermission());
+    ensureInternalListeners(plugin);
+
+    let permissionGranted = latestDiagnostics.permissionGranted;
+    try {
+      if (typeof plugin.Notifications?.getPermissionAsync === 'function') {
+        permissionGranted = Boolean(await plugin.Notifications.getPermissionAsync());
+      } else if (typeof plugin.Notifications?.hasPermission === 'function') {
+        permissionGranted = Boolean(plugin.Notifications.hasPermission());
+      }
+    } catch (err) {
+      recordError('getPermissionAsync', err);
     }
 
     let subscriptionId = '';
-    if (typeof plugin.User?.pushSubscription?.getIdAsync === 'function') {
-      const id = await plugin.User.pushSubscription.getIdAsync();
-      subscriptionId = id ? String(id).trim() : '';
+    try {
+      if (typeof plugin.User?.pushSubscription?.getIdAsync === 'function') {
+        const id = await plugin.User.pushSubscription.getIdAsync();
+        subscriptionId = id ? String(id).trim() : '';
+      }
+    } catch (err) {
+      recordError('getIdAsync', err);
     }
 
     let optedIn = false;
-    if (typeof plugin.User?.pushSubscription?.getOptedInAsync === 'function') {
-      optedIn = Boolean(await plugin.User.pushSubscription.getOptedInAsync());
+    try {
+      if (typeof plugin.User?.pushSubscription?.getOptedInAsync === 'function') {
+        optedIn = Boolean(await plugin.User.pushSubscription.getOptedInAsync());
+      }
+    } catch (err) {
+      recordError('getOptedInAsync', err);
     }
 
     let tokenPresent = false;
-    if (typeof plugin.User?.pushSubscription?.getTokenAsync === 'function') {
-      const token = await plugin.User.pushSubscription.getTokenAsync();
-      tokenPresent = Boolean(token && String(token).trim());
+    try {
+      if (typeof plugin.User?.pushSubscription?.getTokenAsync === 'function') {
+        const token = await plugin.User.pushSubscription.getTokenAsync();
+        tokenPresent = Boolean(token && String(token).trim());
+      }
+    } catch (err) {
+      recordError('getTokenAsync', err);
     }
+
+    latestDiagnostics = {
+      permissionGranted,
+      optedIn,
+      subscriptionId,
+      tokenPresent,
+    };
 
     return {
       supported: true,
@@ -240,22 +435,25 @@ export async function getOneSignalDiagnostics({
       optedIn,
       subscriptionId,
       tokenPresent,
+      lastError,
     };
-  } catch {
+  } catch (err) {
+    const message = recordError('diagnostics', err);
     return {
       supported: true,
       initialized: Boolean(initializedAppId),
-      permissionGranted: false,
-      optedIn: false,
-      subscriptionId: '',
-      tokenPresent: false,
+      permissionGranted: latestDiagnostics.permissionGranted,
+      optedIn: latestDiagnostics.optedIn,
+      subscriptionId: latestDiagnostics.subscriptionId,
+      tokenPresent: latestDiagnostics.tokenPresent,
+      lastError: message,
     };
   }
 }
 
 /**
- * Re-triggers Android notification permission prompt (with settings fallback) and push opt-in,
- * then returns updated OneSignal diagnostic state.
+ * Re-runs OneSignal initialize, Android notification permission prompt (with settings fallback),
+ * and push opt-in, then returns refreshed diagnostic ID & Token status.
  */
 export async function enableOneSignalNotifications({
   appId = ONESIGNAL_APP_ID,
@@ -269,32 +467,48 @@ export async function enableOneSignalNotifications({
   const cleanAppId = String(appId || ONESIGNAL_APP_ID).trim();
   const plugin = resolveOneSignalPlugin(pluginOverride);
   if (!plugin) {
+    lastError = 'OneSignal Cordova plugin not ready yet';
     return getOneSignalDiagnostics({ appId: cleanAppId, pluginOverride, isNativeOverride });
   }
 
+  lastError = '';
+
   try {
-    if (cleanAppId && initializedAppId !== cleanAppId) {
+    setVerboseLogLevel(plugin);
+    if (cleanAppId) {
       plugin.initialize(cleanAppId);
       initializedAppId = cleanAppId;
     }
+    ensureInternalListeners(plugin);
+  } catch (err) {
+    recordError('initialize', err);
+  }
 
+  try {
     if (typeof plugin.Notifications?.requestPermission === 'function') {
       permissionRequested = true;
-      await plugin.Notifications.requestPermission(true);
+      const granted = Boolean(await plugin.Notifications.requestPermission(true));
+      latestDiagnostics = { ...latestDiagnostics, permissionGranted: granted };
     }
+  } catch (err) {
+    permissionRequested = false;
+    recordError('requestPermission', err);
+  }
 
+  try {
     if (typeof plugin.User?.pushSubscription?.optIn === 'function') {
       plugin.User.pushSubscription.optIn();
     }
-  } catch {
-    // Still read current diagnostics below to display accurate state
+  } catch (err) {
+    recordError('optIn', err);
   }
 
   return getOneSignalDiagnostics({ appId: cleanAppId, pluginOverride, isNativeOverride });
 }
 
 /**
- * Subscribes to OneSignal permission and push subscription changes so diagnostic UI stays live.
+ * Subscribes to OneSignal permission, push subscription, and error changes so diagnostic UI stays live.
+ * Safely defers native listener binding until `deviceready` if the Cordova bridge is not ready yet.
  * Returns an unsubscribe cleanup function.
  */
 export function subscribeOneSignalDiagnostics(
@@ -305,44 +519,16 @@ export function subscribeOneSignalDiagnostics(
     return () => {};
   }
 
+  diagnosticSubscribers.add(onChange);
+
   const plugin = resolveOneSignalPlugin(pluginOverride);
-  if (!plugin) {
-    return () => {};
-  }
-
-  const handlePermissionChange = (granted) => {
-    onChange({ permissionGranted: Boolean(granted) });
-  };
-  const handleSubscriptionChange = (event) => {
-    const current = event?.current || {};
-    onChange({
-      subscriptionId: current.id ? String(current.id).trim() : '',
-      optedIn: Boolean(current.optedIn),
-      tokenPresent: Boolean(current.token && String(current.token).trim()),
-    });
-  };
-
-  try {
-    if (typeof plugin.Notifications?.addEventListener === 'function') {
-      plugin.Notifications.addEventListener('permissionChange', handlePermissionChange);
-    }
-    if (typeof plugin.User?.pushSubscription?.addEventListener === 'function') {
-      plugin.User.pushSubscription.addEventListener('change', handleSubscriptionChange);
-    }
-  } catch {
-    return () => {};
+  if (plugin) {
+    ensureInternalListeners(plugin);
+  } else if (!pluginOverride) {
+    scheduleListenerBindOnDeviceReady();
   }
 
   return () => {
-    try {
-      if (typeof plugin.Notifications?.removeEventListener === 'function') {
-        plugin.Notifications.removeEventListener('permissionChange', handlePermissionChange);
-      }
-      if (typeof plugin.User?.pushSubscription?.removeEventListener === 'function') {
-        plugin.User.pushSubscription.removeEventListener('change', handleSubscriptionChange);
-      }
-    } catch {
-      // Ignore cleanup errors on teardown
-    }
+    diagnosticSubscribers.delete(onChange);
   };
 }

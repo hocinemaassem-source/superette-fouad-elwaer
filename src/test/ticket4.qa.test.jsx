@@ -161,6 +161,8 @@ describe('Ticket 4 Strict QA & APK Readiness Audit', () => {
     expect(screen.queryByLabelText('OneSignal App ID')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('OneSignal REST API Key')).not.toBeInTheDocument();
     expect(screen.getByLabelText('حالة إشعارات الدفع OneSignal')).toBeInTheDocument();
+    expect(screen.getByText('حالة التوكن (Push Token):')).toBeInTheDocument();
+    expect(screen.getByText('غير موجود')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'تفعيل الإشعارات' })).toBeInTheDocument();
 
     // Save Telegram settings -> writes to settings/integrations without OneSignal keys
