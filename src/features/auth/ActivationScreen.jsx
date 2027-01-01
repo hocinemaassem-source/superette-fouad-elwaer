@@ -49,7 +49,7 @@ export function ActivationScreen() {
       <header className="w-full max-w-md mx-auto flex items-center justify-between py-2 shrink-0">
         <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">
           <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-          <span>حماية الجهاز الواحد</span>
+          <span>نسخة مرخّصة • 3 مستخدمين</span>
         </span>
 
         <button

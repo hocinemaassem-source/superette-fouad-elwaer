@@ -60,6 +60,7 @@ export const STORAGE_KEYS = {
   INTEGRATIONS: 'superette_integrations_cache_v1',
   DEVICE_ID: 'superette_device_uuid_v1',
   ACTIVATION_CODE: 'superette_activation_code_v1',
+  SESSION_ID: 'superette_session_id_v1',
 };
 
 /**

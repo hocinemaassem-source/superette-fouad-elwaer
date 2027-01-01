@@ -1,5 +1,5 @@
 import { Device } from '@capacitor/device';
-import { doc, onSnapshot, runTransaction, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../firebase/config';
 import { COLLECTIONS, STORAGE_KEYS } from '../config/appConfig';
 import {
@@ -12,7 +12,6 @@ const CODE_REGEX = /^[A-Z0-9_-]{4,64}$/;
 
 export const ACTIVATION_ERRORS = {
   INVALID_OR_INACTIVE: 'كود التفعيل غير صالح أو موقوف.',
-  ALREADY_USED_ELSEWHERE: 'هذا الكود مستعمل مسبقاً على جهاز آخر 🔒. تواصل مع المطور.',
   REVOKED: 'تم إلغاء تفعيل هذا الجهاز عن بُعد من طرف المطور.',
   UNCONFIGURED: 'اتصال Firebase غير مهيأ. يرجى إعداد متغيرات البيئة أولاً.',
 };
@@ -84,8 +83,8 @@ export async function clearSavedActivationCode() {
 }
 
 /**
- * Atomically verifies and binds an activation code to strictly ONE physical device
- * using Firestore runTransaction on `activation_codes/{CODE}`.
+ * Verifies an activation code against `activation_codes/{CODE}`.
+ * Any code with `active === true` is reusable across authorized phones without device lockout.
  */
 export async function activateDeviceWithCode(rawCode, { deviceIdOverride = null } = {}) {
   const code = normalizeActivationCode(rawCode);
@@ -99,55 +98,32 @@ export async function activateDeviceWithCode(rawCode, { deviceIdOverride = null 
 
   const currentDeviceId = deviceIdOverride || (await getPersistentDeviceId());
   const codeRef = doc(db, COLLECTIONS.ACTIVATION_CODES, code);
+  const snap = await getDoc(codeRef);
 
-  const result = await runTransaction(db, async (tx) => {
-    const snap = await tx.get(codeRef);
-    if (!snap.exists()) {
-      throw new Error(ACTIVATION_ERRORS.INVALID_OR_INACTIVE);
-    }
+  if (!snap.exists()) {
+    throw new Error(ACTIVATION_ERRORS.INVALID_OR_INACTIVE);
+  }
 
-    const data = snap.data() || {};
-    if (data.active !== true) {
-      throw new Error(ACTIVATION_ERRORS.INVALID_OR_INACTIVE);
-    }
-
-    const boundDeviceId = data.usedByDeviceId ? String(data.usedByDeviceId).trim() : '';
-
-    if (!boundDeviceId) {
-      tx.update(codeRef, {
-        usedByDeviceId: currentDeviceId,
-        activatedAt: serverTimestamp(),
-      });
-      return {
-        code,
-        deviceId: currentDeviceId,
-        label: data.label || '',
-        reinstalled: false,
-      };
-    }
-
-    if (boundDeviceId === currentDeviceId) {
-      return {
-        code,
-        deviceId: currentDeviceId,
-        label: data.label || '',
-        reinstalled: true,
-      };
-    }
-
-    throw new Error(ACTIVATION_ERRORS.ALREADY_USED_ELSEWHERE);
-  });
+  const data = snap.data() || {};
+  if (data.active !== true) {
+    throw new Error(ACTIVATION_ERRORS.INVALID_OR_INACTIVE);
+  }
 
   await saveActivationCode(code);
-  return result;
+  return {
+    code,
+    deviceId: currentDeviceId,
+    label: data.label || '',
+    reusable: true,
+  };
 }
 
 /**
  * Maintains a real-time onSnapshot listener on `activation_codes/{code}`.
- * Immediately invokes `onRevoked` if developer sets `active: false` or clears/changes `usedByDeviceId`.
+ * Immediately invokes `onRevoked` if developer sets `active: false` or deletes the code.
  */
 export function subscribeToActivationStatus({ code, deviceId, onValid, onRevoked }) {
-  if (!isFirebaseConfigured || !db || !code || !deviceId) {
+  if (!isFirebaseConfigured || !db || !code) {
     return () => {};
   }
 
@@ -161,8 +137,7 @@ export function subscribeToActivationStatus({ code, deviceId, onValid, onRevoked
       }
 
       const data = snap.data() || {};
-      const boundId = data.usedByDeviceId ? String(data.usedByDeviceId).trim() : '';
-      if (data.active !== true || boundId !== deviceId) {
+      if (data.active !== true) {
         onRevoked(ACTIVATION_ERRORS.REVOKED);
         return;
       }
@@ -170,7 +145,7 @@ export function subscribeToActivationStatus({ code, deviceId, onValid, onRevoked
       onValid({
         code: normalizeActivationCode(code),
         label: data.label || '',
-        deviceId,
+        deviceId: deviceId || '',
       });
     },
     (err) => {

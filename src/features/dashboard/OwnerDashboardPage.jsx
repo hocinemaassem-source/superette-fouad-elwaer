@@ -28,6 +28,7 @@ import {
   countUrgentLowStock,
   filterActivityFeed,
 } from './dashboardUtils';
+import { StaffAccessCard } from './StaffAccessCard';
 
 const TIME_FILTERS = [
   { id: 'today', label: 'اليوم' },
@@ -262,6 +263,9 @@ export function OwnerDashboardPage({ onNavigate, profileOverride = null }) {
           </div>
         )}
       </section>
+
+      {/* Owner-Only Staff Login Approval & Session Control Panel */}
+      <StaffAccessCard isOwner={isOwner} />
 
       {/* One-Tap Excel / Google Drive CSV Export */}
       <section
