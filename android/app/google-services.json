@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "871105214556",
+    "project_id": "superette-fouad-elwaer-72abf",
+    "storage_bucket": "superette-fouad-elwaer-72abf.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:871105214556:android:ab29786284f9a0dc38ce99",
+        "android_client_info": {
+          "package_name": "com.fouadelwaer.superette"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBhRkDTWZEOnGLLj74x41SCPU7O362EfQE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
