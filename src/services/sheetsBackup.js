@@ -1,13 +1,10 @@
-import { doc, getDoc } from 'firebase/firestore';
-import { db, isFirebaseConfigured } from '../firebase/config';
-import { COLLECTIONS, SETTINGS_DOCS } from '../config/appConfig';
+import { hydrateIntegrationsConfig } from './integrationsConfig';
 
 async function loadBackupWebhookUrl() {
-  if (!isFirebaseConfigured || !db) return '';
   try {
-    const snap = await getDoc(doc(db, COLLECTIONS.SETTINGS, SETTINGS_DOCS.BACKUP));
-    if (!snap.exists()) return '';
-    const url = snap.data()?.googleSheetsWebhookUrl;
+    const config = await hydrateIntegrationsConfig();
+    if (config.sheetsBackupEnabled === false) return '';
+    const url = config.googleSheetsWebhookUrl;
     return typeof url === 'string' && url.startsWith('https://') ? url.trim() : '';
   } catch {
     return '';

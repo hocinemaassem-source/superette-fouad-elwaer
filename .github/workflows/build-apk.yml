@@ -50,34 +50,33 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x android/gradlew
 
-      - name: Build Debug APK
-        working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
-
-      - name: Build Signed Release APK (when keystore secrets are present)
+      - name: Build Signed Release APK (or Debug fallback when keystore secrets are absent)
         working-directory: android
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_FILE: ${{ runner.temp }}/release.keystore
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "${ANDROID_KEYSTORE_BASE64}" ] && [ -n "${KEYSTORE_PASSWORD}" ] && [ -n "${KEY_ALIAS}" ] && [ -n "${KEY_PASSWORD}" ]; then
+          if [ -n "${KEYSTORE_BASE64}" ] && [ -n "${KEYSTORE_PASSWORD}" ] && [ -n "${KEY_ALIAS}" ] && [ -n "${KEY_PASSWORD}" ]; then
             trap 'rm -f "${KEYSTORE_FILE}"' EXIT INT TERM
             umask 077
-            echo "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE_FILE}"
+            echo "${KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE_FILE}"
             ./gradlew assembleRelease --no-daemon
           else
-            echo "Keystore secrets not configured; skipping signed Release APK build."
+            echo "Keystore secrets not configured; building Debug APK fallback."
+            ./gradlew assembleDebug --no-daemon
           fi
 
       - name: Collect APKs and generate SHA256 checksums
         run: |
           mkdir -p release-artifacts
-          cp android/app/build/outputs/apk/debug/app-debug.apk release-artifacts/superette-fouad-elwaer-debug.apk
           if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
             cp android/app/build/outputs/apk/release/app-release.apk release-artifacts/superette-fouad-elwaer-release.apk
+          fi
+          if [ -f android/app/build/outputs/apk/debug/app-debug.apk ]; then
+            cp android/app/build/outputs/apk/debug/app-debug.apk release-artifacts/superette-fouad-elwaer-debug.apk
           fi
           (cd release-artifacts && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
 

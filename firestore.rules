@@ -346,6 +346,33 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /settings/integrations {
+      allow get: if isActiveMember();
+      allow list: if isOwner();
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly([
+          'telegramBotToken',
+          'telegramChatId',
+          'oneSignalAppId',
+          'oneSignalRestKey',
+          'googleSheetsWebhookUrl',
+          'telegramEnabled',
+          'oneSignalEnabled',
+          'sheetsBackupEnabled',
+          'updatedAt'
+        ])
+        && isOptionalString(request.resource.data, 'telegramBotToken', 200)
+        && isOptionalString(request.resource.data, 'telegramChatId', 64)
+        && isOptionalString(request.resource.data, 'oneSignalAppId', 128)
+        && isOptionalString(request.resource.data, 'oneSignalRestKey', 256)
+        && isOptionalString(request.resource.data, 'googleSheetsWebhookUrl', 512)
+        && (!('telegramEnabled' in request.resource.data) || request.resource.data.telegramEnabled is bool)
+        && (!('oneSignalEnabled' in request.resource.data) || request.resource.data.oneSignalEnabled is bool)
+        && (!('sheetsBackupEnabled' in request.resource.data) || request.resource.data.sheetsBackupEnabled is bool)
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
     // ---------- Activation Codes (Developer-Controlled Single-Device Lock) ----------
     match /activation_codes/{code} {
       allow get: if code.size() >= 4;

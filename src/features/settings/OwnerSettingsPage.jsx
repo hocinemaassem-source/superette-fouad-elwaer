@@ -30,6 +30,10 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
 import { notifyOperation } from '../../services/notifier';
 import { sendToGoogleSheetsBackup } from '../../services/sheetsBackup';
+import {
+  hydrateIntegrationsConfig,
+  saveIntegrationsConfig,
+} from '../../services/integrationsConfig';
 import { updateCreditSettings } from '../credits/creditService';
 
 const SECTIONS = [
@@ -76,28 +80,20 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
   useEffect(() => {
     let active = true;
     async function loadSettings() {
-      if (!isFirebaseConfigured || !db) {
-        setLoadingConfig(false);
-        return;
-      }
       try {
-        const [notifSnap, backupSnap, creditsSnap] = await Promise.all([
-          getDoc(doc(db, COLLECTIONS.SETTINGS, SETTINGS_DOCS.NOTIFICATIONS)),
-          getDoc(doc(db, COLLECTIONS.SETTINGS, SETTINGS_DOCS.BACKUP)),
-          getDoc(doc(db, COLLECTIONS.SETTINGS, SETTINGS_DOCS.CREDITS)),
+        const [integrations, creditsSnap] = await Promise.all([
+          hydrateIntegrationsConfig(),
+          isFirebaseConfigured && db
+            ? getDoc(doc(db, COLLECTIONS.SETTINGS, SETTINGS_DOCS.CREDITS)).catch(() => null)
+            : Promise.resolve(null),
         ]);
         if (!active) return;
-        if (notifSnap.exists()) {
-          const d = notifSnap.data();
-          setTelegramBotToken(d.telegramBotToken || '');
-          setTelegramChatId(d.telegramChatId || '');
-          setOneSignalAppId(d.oneSignalAppId || '');
-          setOneSignalRestKey(d.oneSignalRestKey || '');
-        }
-        if (backupSnap.exists()) {
-          setGoogleSheetsWebhookUrl(backupSnap.data().googleSheetsWebhookUrl || '');
-        }
-        if (creditsSnap.exists()) {
+        setTelegramBotToken(integrations.telegramBotToken || '');
+        setTelegramChatId(integrations.telegramChatId || '');
+        setOneSignalAppId(integrations.oneSignalAppId || '');
+        setOneSignalRestKey(integrations.oneSignalRestKey || '');
+        setGoogleSheetsWebhookUrl(integrations.googleSheetsWebhookUrl || '');
+        if (creditsSnap?.exists?.()) {
           setStrictLimit(Boolean(creditsSnap.data().strictLimit));
         }
       } catch {
@@ -120,17 +116,12 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
         return;
       }
       try {
-        await setDoc(
-          doc(db, COLLECTIONS.SETTINGS, SETTINGS_DOCS.NOTIFICATIONS),
-          {
-            telegramBotToken: telegramBotToken.trim(),
-            telegramChatId: telegramChatId.trim(),
-            oneSignalAppId: oneSignalAppId.trim(),
-            oneSignalRestKey: oneSignalRestKey.trim(),
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
+        await saveIntegrationsConfig({
+          telegramBotToken: telegramBotToken.trim(),
+          telegramChatId: telegramChatId.trim(),
+          oneSignalAppId: oneSignalAppId.trim(),
+          oneSignalRestKey: oneSignalRestKey.trim(),
+        });
         await triggerLightHaptic();
         showToast({ message: 'تم حفظ إعدادات الإشعارات الفورية بنجاح.', type: 'success' });
       } catch {
@@ -152,14 +143,9 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
         return;
       }
       try {
-        await setDoc(
-          doc(db, COLLECTIONS.SETTINGS, SETTINGS_DOCS.BACKUP),
-          {
-            googleSheetsWebhookUrl: cleanUrl,
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
+        await saveIntegrationsConfig({
+          googleSheetsWebhookUrl: cleanUrl,
+        });
         await triggerLightHaptic();
         showToast({ message: 'تم حفظ رابط النسخ الاحتياطي في Google Drive.', type: 'success' });
       } catch {

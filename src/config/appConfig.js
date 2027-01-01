@@ -51,11 +51,13 @@ export const SETTINGS_DOCS = {
   CREDITS: 'credits',
   NOTIFICATIONS: 'notifications',
   BACKUP: 'backup',
+  INTEGRATIONS: 'integrations',
 };
 
 export const STORAGE_KEYS = {
   THEME: 'superette_theme_mode',
   BRANDING: 'superette_branding_cache_v1',
+  INTEGRATIONS: 'superette_integrations_cache_v1',
   DEVICE_ID: 'superette_device_uuid_v1',
   ACTIVATION_CODE: 'superette_activation_code_v1',
 };

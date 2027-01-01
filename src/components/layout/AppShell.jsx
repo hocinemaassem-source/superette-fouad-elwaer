@@ -26,6 +26,7 @@ import { SuppliersPage } from '../../features/operations/SuppliersPage';
 import { ExpensesPage } from '../../features/operations/ExpensesPage';
 import { ShiftClosingPage } from '../../features/operations/ShiftClosingPage';
 import { hideNativeSplash, registerAndroidBackButton } from '../../services/nativeBridge';
+import { subscribeIntegrationsConfig } from '../../services/integrationsConfig';
 
 const OWNER_TABS = [
   { id: 'dashboard', label: 'الرئيسية', icon: LayoutDashboard },
@@ -62,6 +63,10 @@ export function AppShell({ profileOverride = null }) {
 
   useEffect(() => {
     void hideNativeSplash();
+  }, []);
+
+  useEffect(() => {
+    return subscribeIntegrationsConfig();
   }, []);
 
   useEffect(() => {

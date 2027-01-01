@@ -1,11 +1,8 @@
-import { doc, getDoc } from 'firebase/firestore';
-import { db, isFirebaseConfigured } from '../firebase/config';
 import {
   APP_CONFIG,
-  COLLECTIONS,
-  SETTINGS_DOCS,
   formatAmount,
 } from '../config/appConfig';
+import { hydrateIntegrationsConfig } from './integrationsConfig';
 
 /**
  * Formats the structured Arabic notification message required for Telegram & OneSignal.
@@ -39,15 +36,13 @@ export function formatOperationNotification({
 }
 
 /**
- * Reads Owner's notification settings from Firestore `settings/notifications`.
+ * Reads Owner's notification settings from centralized `settings/integrations`
+ * (cached locally in `@capacitor/preferences` / `localStorage`, with legacy fallback).
  * Never hardcodes tokens or keys.
  */
 async function loadNotificationSettings() {
-  if (!isFirebaseConfigured || !db) return null;
   try {
-    const snap = await getDoc(doc(db, COLLECTIONS.SETTINGS, SETTINGS_DOCS.NOTIFICATIONS));
-    if (!snap.exists()) return null;
-    return snap.data();
+    return await hydrateIntegrationsConfig();
   } catch {
     return null;
   }
@@ -189,19 +184,23 @@ export async function notifyOperation(
     });
 
     const results = await Promise.allSettled([
-      sendTelegramMessage({
-        botToken: settings.telegramBotToken,
-        chatId: settings.telegramChatId,
-        text: formatted.fullText,
-        fetchImpl,
-      }),
-      sendOneSignalPush({
-        appId: settings.oneSignalAppId,
-        restKey: settings.oneSignalRestKey,
-        title: formatted.title,
-        body: formatted.body,
-        fetchImpl,
-      }),
+      settings.telegramEnabled === false
+        ? Promise.resolve({ channel: 'telegram', skipped: true })
+        : sendTelegramMessage({
+            botToken: settings.telegramBotToken,
+            chatId: settings.telegramChatId,
+            text: formatted.fullText,
+            fetchImpl,
+          }),
+      settings.oneSignalEnabled === false
+        ? Promise.resolve({ channel: 'onesignal', skipped: true })
+        : sendOneSignalPush({
+            appId: settings.oneSignalAppId,
+            restKey: settings.oneSignalRestKey,
+            title: formatted.title,
+            body: formatted.body,
+            fetchImpl,
+          }),
     ]);
 
     return {
