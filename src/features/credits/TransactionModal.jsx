@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { X, AlertTriangle, ShieldAlert, Wallet, Banknote } from 'lucide-react';
-import { APP_CONFIG, CREDIT_TX_TYPES, ROLES } from '../../config/appConfig';
+import { APP_CONFIG, CREDIT_TX_TYPES, ROLES, formatAmount } from '../../config/appConfig';
 import { MoneyAmount } from '../../components/ui/LtrValue';
 import { useToast } from '../../components/ui/ToastContext';
+import { useSubmitLock } from '../../hooks/useSubmitLock';
+import { triggerLightHaptic } from '../../services/nativeBridge';
 import { recordCreditTransaction } from './creditService';
 import { computeNextBalance, roundCurrency } from './creditUtils';
 
@@ -15,13 +17,13 @@ export function TransactionModal({
   strictLimit = false,
 }) {
   const { showToast } = useToast();
+  const { isSubmitting, runWithLock } = useSubmitLock();
   const [type, setType] = useState(initialType);
   const [amount, setAmount] = useState('');
   const [dueDate, setDueDate] = useState(customer?.nextDueDate || '');
   const [note, setNote] = useState('');
   const [confirmLimitOverride, setConfirmLimitOverride] = useState(false);
   const [error, setError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
 
   if (!open || !customer) return null;
 
@@ -38,46 +40,49 @@ export function TransactionModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
+    await runWithLock(async () => {
+      setError('');
 
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      setError('يرجى إدخال مبلغ صحيح أكبر من الصفر.');
-      return;
-    }
+      if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+        setError('يرجى إدخال مبلغ صحيح أكبر من الصفر.');
+        return;
+      }
 
-    if (blockedByStrictLimit) {
-      setError('لا يمكن إتمام العملية: تم تفعيل «السقف الصارم» من طرف المالك.');
-      return;
-    }
+      if (blockedByStrictLimit) {
+        setError('لا يمكن إتمام العملية: تم تفعيل «السقف الصارم» من طرف المالك.');
+        return;
+      }
 
-    if (willExceedLimit && !confirmLimitOverride) {
-      setConfirmLimitOverride(true);
-      return;
-    }
+      if (willExceedLimit && !confirmLimitOverride) {
+        setConfirmLimitOverride(true);
+        return;
+      }
 
-    setSubmitting(true);
-    try {
-      await recordCreditTransaction({
-        customerId: customer.id,
-        type,
-        amount: numericAmount,
-        dueDate,
-        note,
-        profile,
-      });
+      try {
+        await recordCreditTransaction({
+          customerId: customer.id,
+          type,
+          amount: numericAmount,
+          dueDate,
+          note,
+          profile,
+        });
 
-      showToast({
-        message: isDebt
-          ? `تم تسجيل دين بقيمة ${numericAmount} ${APP_CONFIG.CURRENCY} بنجاح.`
-          : `تم تسجيل تسديد بقيمة ${numericAmount} ${APP_CONFIG.CURRENCY} بنجاح.`,
-        type: 'success',
-      });
-      onClose();
-    } catch (err) {
-      setError(err.message || 'تعذّر تسجيل العملية.');
-    } finally {
-      setSubmitting(false);
-    }
+        await triggerLightHaptic();
+        const isolatedAmount = `\u2066${formatAmount(numericAmount)}\u2069`;
+        showToast({
+          message: isDebt
+            ? `تم تسجيل دين بقيمة ${isolatedAmount} ${APP_CONFIG.CURRENCY} بنجاح.`
+            : `تم تسجيل تسديد بقيمة ${isolatedAmount} ${APP_CONFIG.CURRENCY} بنجاح.`,
+          type: 'success',
+        });
+        onClose();
+      } catch (err) {
+        const msg = err.message || 'تعذّر تسجيل العملية.';
+        setError(msg);
+        showToast({ message: msg, type: 'error' });
+      }
+    });
   };
 
   return (
@@ -262,7 +267,7 @@ export function TransactionModal({
 
           <button
             type="submit"
-            disabled={submitting || blockedByStrictLimit}
+            disabled={isSubmitting || blockedByStrictLimit}
             className={`w-full min-h-[52px] rounded-2xl text-white font-extrabold text-base transition disabled:opacity-50 ${
               confirmLimitOverride
                 ? 'bg-rose-600 hover:bg-rose-700'
@@ -271,8 +276,8 @@ export function TransactionModal({
                   : 'bg-emerald-600 hover:bg-emerald-700'
             }`}
           >
-            {submitting
-              ? 'جاري التسجيل...'
+            {isSubmitting
+              ? 'جاري الحفظ...'
               : confirmLimitOverride
                 ? 'تأكيد تسجيل الدين رغم تجاوز السقف'
                 : isDebt

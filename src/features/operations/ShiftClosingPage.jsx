@@ -5,6 +5,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useBranding } from '../../context/BrandingContext';
 import { useFirestoreCollection } from '../../hooks/useFirestoreCollection';
 import { useToast } from '../../components/ui/ToastContext';
+import { useSubmitLock } from '../../hooks/useSubmitLock';
+import { triggerLightHaptic } from '../../services/nativeBridge';
 import { CardSkeleton, StatSkeleton } from '../../components/ui/LoadingSkeleton';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
@@ -23,6 +25,7 @@ export function ShiftClosingPage({ profileOverride = null }) {
   const isStaff = profile?.role === ROLES.STAFF;
   const { storeName } = useBranding();
   const { showToast } = useToast();
+  const { isSubmitting, runWithLock } = useSubmitLock();
 
   const txQuery = useFirestoreCollection(COLLECTIONS.CREDIT_TRANSACTIONS, {
     maxItems: 150,
@@ -43,7 +46,6 @@ export function ShiftClosingPage({ profileOverride = null }) {
 
   const [cashInDrawer, setCashInDrawer] = useState('');
   const [note, setNote] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
   const todaysCreditPayments = useMemo(
@@ -78,34 +80,36 @@ export function ShiftClosingPage({ profileOverride = null }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setFormError('');
-    if (cashInDrawer === '' || Number(cashInDrawer) < 0) {
-      setFormError('يرجى إدخال المبلغ النقدي الموجود في الصندوق.');
-      return;
-    }
+    await runWithLock(async () => {
+      setFormError('');
+      if (cashInDrawer === '' || Number(cashInDrawer) < 0) {
+        setFormError('يرجى إدخال المبلغ النقدي الموجود في الصندوق.');
+        return;
+      }
 
-    setSubmitting(true);
-    try {
-      await createShiftClosing({
-        cashInDrawer,
-        todaysCreditPayments,
-        todaysSupplierPaid,
-        todaysExpenses,
-        note,
-        profile,
-        storeName,
-      });
-      setCashInDrawer('');
-      setNote('');
-      showToast({
-        message: 'تم إغلاق المناوبة وإرسال التقرير للمالك.',
-        type: 'success',
-      });
-    } catch (err) {
-      setFormError(err.message || 'تعذّر تسجيل إغلاق المناوبة.');
-    } finally {
-      setSubmitting(false);
-    }
+      try {
+        await createShiftClosing({
+          cashInDrawer,
+          todaysCreditPayments,
+          todaysSupplierPaid,
+          todaysExpenses,
+          note,
+          profile,
+          storeName,
+        });
+        await triggerLightHaptic();
+        setCashInDrawer('');
+        setNote('');
+        showToast({
+          message: 'تم إغلاق المناوبة وإرسال التقرير للمالك.',
+          type: 'success',
+        });
+      } catch (err) {
+        const msg = err.message || 'تعذّر تسجيل إغلاق المناوبة.';
+        setFormError(msg);
+        showToast({ message: msg, type: 'error' });
+      }
+    });
   };
 
   const isLoading =
@@ -222,10 +226,10 @@ export function ShiftClosingPage({ profileOverride = null }) {
 
         <button
           type="submit"
-          disabled={submitting}
+          disabled={isSubmitting}
           className="w-full min-h-[52px] rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-extrabold text-base transition"
         >
-          {submitting ? 'جاري تسجيل الإغلاق...' : 'تأكيد إغلاق المناوبة'}
+          {isSubmitting ? 'جاري الحفظ...' : 'تأكيد إغلاق المناوبة'}
         </button>
       </form>
 

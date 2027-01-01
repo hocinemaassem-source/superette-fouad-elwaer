@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Palette,
   Bell,
@@ -21,6 +21,8 @@ import {
   SETTINGS_DOCS,
 } from '../../config/appConfig';
 import { useFirestoreCollection } from '../../hooks/useFirestoreCollection';
+import { useSubmitLock } from '../../hooks/useSubmitLock';
+import { triggerLightHaptic } from '../../services/nativeBridge';
 import { useToast } from '../../components/ui/ToastContext';
 import { BrandingSettingsView } from '../../components/branding/BrandingSettingsView';
 import { CardSkeleton } from '../../components/ui/LoadingSkeleton';
@@ -38,6 +40,10 @@ const SECTIONS = [
 
 export function OwnerSettingsPage({ initialSection = 'branding' }) {
   const { showToast } = useToast();
+  const notifLock = useSubmitLock();
+  const backupLock = useSubmitLock();
+  const strictLock = useSubmitLock();
+  const corrRef = useRef(false);
   const [section, setSection] = useState(
     SECTIONS.some((s) => s.id === initialSection) ? initialSection : 'branding'
   );
@@ -50,8 +56,9 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
   const [googleSheetsWebhookUrl, setGoogleSheetsWebhookUrl] = useState('');
   const [strictLimit, setStrictLimit] = useState(false);
   const [loadingConfig, setLoadingConfig] = useState(true);
-  const [savingNotif, setSavingNotif] = useState(false);
-  const [savingBackup, setSavingBackup] = useState(false);
+  const savingNotif = notifLock.isSubmitting;
+  const savingBackup = backupLock.isSubmitting;
+  const savingStrict = strictLock.isSubmitting;
   const [testingChannel, setTestingChannel] = useState('');
   const [processingCorrId, setProcessingCorrId] = useState('');
   const [showAdvancedDev, setShowAdvancedDev] = useState(false);
@@ -107,58 +114,58 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
 
   const handleSaveNotifications = async (e) => {
     e.preventDefault();
-    if (!isFirebaseConfigured || !db) {
-      showToast({ message: 'اتصال Firebase غير مهيأ بعد.', type: 'error' });
-      return;
-    }
-    setSavingNotif(true);
-    try {
-      await setDoc(
-        doc(db, COLLECTIONS.SETTINGS, SETTINGS_DOCS.NOTIFICATIONS),
-        {
-          telegramBotToken: telegramBotToken.trim(),
-          telegramChatId: telegramChatId.trim(),
-          oneSignalAppId: oneSignalAppId.trim(),
-          oneSignalRestKey: oneSignalRestKey.trim(),
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
-      showToast({ message: 'تم حفظ إعدادات الإشعارات الفورية بنجاح.', type: 'success' });
-    } catch {
-      showToast({ message: 'تعذّر حفظ إعدادات الإشعارات.', type: 'error' });
-    } finally {
-      setSavingNotif(false);
-    }
+    await notifLock.runWithLock(async () => {
+      if (!isFirebaseConfigured || !db) {
+        showToast({ message: 'اتصال Firebase غير مهيأ بعد.', type: 'error' });
+        return;
+      }
+      try {
+        await setDoc(
+          doc(db, COLLECTIONS.SETTINGS, SETTINGS_DOCS.NOTIFICATIONS),
+          {
+            telegramBotToken: telegramBotToken.trim(),
+            telegramChatId: telegramChatId.trim(),
+            oneSignalAppId: oneSignalAppId.trim(),
+            oneSignalRestKey: oneSignalRestKey.trim(),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+        await triggerLightHaptic();
+        showToast({ message: 'تم حفظ إعدادات الإشعارات الفورية بنجاح.', type: 'success' });
+      } catch {
+        showToast({ message: 'تعذّر حفظ إعدادات الإشعارات.', type: 'error' });
+      }
+    });
   };
 
   const handleSaveBackup = async (e) => {
     e.preventDefault();
-    if (!isFirebaseConfigured || !db) {
-      showToast({ message: 'اتصال Firebase غير مهيأ بعد.', type: 'error' });
-      return;
-    }
-    const cleanUrl = googleSheetsWebhookUrl.trim();
-    if (cleanUrl && !cleanUrl.startsWith('https://')) {
-      showToast({ message: 'يجب أن يبدأ رابط Google Sheets بـ https://', type: 'error' });
-      return;
-    }
-    setSavingBackup(true);
-    try {
-      await setDoc(
-        doc(db, COLLECTIONS.SETTINGS, SETTINGS_DOCS.BACKUP),
-        {
-          googleSheetsWebhookUrl: cleanUrl,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
-      showToast({ message: 'تم حفظ رابط النسخ الاحتياطي في Google Drive.', type: 'success' });
-    } catch {
-      showToast({ message: 'تعذّر حفظ رابط النسخ الاحتياطي.', type: 'error' });
-    } finally {
-      setSavingBackup(false);
-    }
+    await backupLock.runWithLock(async () => {
+      if (!isFirebaseConfigured || !db) {
+        showToast({ message: 'اتصال Firebase غير مهيأ بعد.', type: 'error' });
+        return;
+      }
+      const cleanUrl = googleSheetsWebhookUrl.trim();
+      if (cleanUrl && !cleanUrl.startsWith('https://')) {
+        showToast({ message: 'يجب أن يبدأ رابط Google Sheets بـ https://', type: 'error' });
+        return;
+      }
+      try {
+        await setDoc(
+          doc(db, COLLECTIONS.SETTINGS, SETTINGS_DOCS.BACKUP),
+          {
+            googleSheetsWebhookUrl: cleanUrl,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+        await triggerLightHaptic();
+        showToast({ message: 'تم حفظ رابط النسخ الاحتياطي في Google Drive.', type: 'success' });
+      } catch {
+        showToast({ message: 'تعذّر حفظ رابط النسخ الاحتياطي.', type: 'error' });
+      }
+    });
   };
 
   const handleTestTelegram = async () => {
@@ -255,13 +262,15 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
   };
 
   const handleCorrectionDecision = async (reqId, status) => {
-    if (!isFirebaseConfigured || !db) return;
+    if (!isFirebaseConfigured || !db || corrRef.current) return;
+    corrRef.current = true;
     setProcessingCorrId(reqId);
     try {
       await updateDoc(doc(db, COLLECTIONS.CORRECTION_REQUESTS, reqId), {
         status,
         reviewedAt: serverTimestamp(),
       });
+      await triggerLightHaptic();
       showToast({
         message: status === 'approved' ? 'تم اعتماد طلب التصحيح.' : 'تم رفض طلب التصحيح.',
         type: 'success',
@@ -269,25 +278,29 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
     } catch {
       showToast({ message: 'تعذّر تحديث حالة طلب التصحيح.', type: 'error' });
     } finally {
+      corrRef.current = false;
       setProcessingCorrId('');
     }
   };
 
   const handleToggleStrict = async () => {
-    try {
-      const next = !strictLimit;
-      await updateCreditSettings({
-        strictLimit: next,
-        defaultCreditLimit: APP_CONFIG.DEFAULT_CREDIT_LIMIT,
-      });
-      setStrictLimit(next);
-      showToast({
-        message: next ? 'تم تفعيل السقف الصارم للكريدي.' : 'تم تعطيل السقف الصارم.',
-        type: 'success',
-      });
-    } catch (err) {
-      showToast({ message: err.message || 'تعذّر تحديث السقف الصارم.', type: 'error' });
-    }
+    await strictLock.runWithLock(async () => {
+      try {
+        const next = !strictLimit;
+        await updateCreditSettings({
+          strictLimit: next,
+          defaultCreditLimit: APP_CONFIG.DEFAULT_CREDIT_LIMIT,
+        });
+        await triggerLightHaptic();
+        setStrictLimit(next);
+        showToast({
+          message: next ? 'تم تفعيل السقف الصارم للكريدي.' : 'تم تعطيل السقف الصارم.',
+          type: 'success',
+        });
+      } catch (err) {
+        showToast({ message: err.message || 'تعذّر تحديث السقف الصارم.', type: 'error' });
+      }
+    });
   };
 
   return (
@@ -574,14 +587,15 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
               type="button"
               role="switch"
               aria-checked={strictLimit}
+              disabled={savingStrict}
               onClick={handleToggleStrict}
-              className={`min-h-[48px] px-4 rounded-xl text-xs font-extrabold shrink-0 ${
+              className={`min-h-[48px] px-4 rounded-xl text-xs font-extrabold shrink-0 disabled:opacity-60 ${
                 strictLimit
                   ? 'bg-rose-600 text-white'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
               }`}
             >
-              {strictLimit ? 'مفعّل' : 'تفعيل'}
+              {savingStrict ? 'جاري الحفظ...' : strictLimit ? 'مفعّل' : 'تفعيل'}
             </button>
           </div>
 

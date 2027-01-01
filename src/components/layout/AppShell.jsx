@@ -13,6 +13,7 @@ import {
   LogOut,
 } from 'lucide-react';
 import { StoreLogo } from '../StoreLogo';
+import { SyncStatusBadge } from '../ui/SyncStatusBadge';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../ui/ToastContext';
@@ -74,7 +75,7 @@ export function AppShell({ profileOverride = null }) {
         }
       },
       onExitPrompt: () => {
-        showToast({ message: 'اضغط مرة أخرى للخروج من التطبيق.', type: 'info', duration: 2000 });
+        showToast({ message: 'اضغط مرة أخرى للخروج', type: 'info', duration: 2000 });
       },
     });
   }, [activeTab, moreSubView, homeTabId, showToast]);
@@ -83,7 +84,7 @@ export function AppShell({ profileOverride = null }) {
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       {/* Sticky Top Header */}
       <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200/80 dark:border-slate-800 pt-safe">
-        <div className="max-w-lg mx-auto px-4 pb-3 flex items-center justify-between gap-2">
+        <div className="max-w-lg mx-auto px-4 pb-2 flex items-center justify-between gap-2">
           <StoreLogo
             size="sm"
             showName
@@ -121,6 +122,11 @@ export function AppShell({ profileOverride = null }) {
             </button>
           </div>
         </div>
+
+        {/* Dedicated Online/Offline Sync Status Strip (fits cleanly on 360px viewports) */}
+        <div className="max-w-lg mx-auto px-4 pb-2.5 flex items-center justify-between gap-2">
+          <SyncStatusBadge />
+        </div>
       </header>
 
       {/* Main Content */}
@@ -133,7 +139,8 @@ export function AppShell({ profileOverride = null }) {
             {activeTab === 'cash' && <ShiftClosingPage profileOverride={profile} />}
             {activeTab === 'more' && (
               <OwnerMoreView
-                key={moreSubView || 'menu'}
+                subView={moreSubView}
+                onSubViewChange={setMoreSubView}
                 initialSubView={moreSubView}
                 profileOverride={profile}
               />

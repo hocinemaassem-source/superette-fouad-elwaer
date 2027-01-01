@@ -5,6 +5,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useBranding } from '../../context/BrandingContext';
 import { useFirestoreCollection } from '../../hooks/useFirestoreCollection';
 import { useToast } from '../../components/ui/ToastContext';
+import { useSubmitLock } from '../../hooks/useSubmitLock';
+import { triggerLightHaptic } from '../../services/nativeBridge';
 import { CardSkeleton, StatSkeleton } from '../../components/ui/LoadingSkeleton';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
@@ -27,6 +29,7 @@ export function SuppliersPage({ profileOverride = null }) {
   const profile = profileOverride || authProfile;
   const { storeName } = useBranding();
   const { showToast } = useToast();
+  const { isSubmitting, runWithLock } = useSubmitLock();
 
   const invoicesQuery = useFirestoreCollection(COLLECTIONS.SUPPLIER_INVOICES, {
     maxItems: 100,
@@ -42,7 +45,6 @@ export function SuppliersPage({ profileOverride = null }) {
   const [note, setNote] = useState('');
   const [receiptBase64, setReceiptBase64] = useState('');
   const [compressing, setCompressing] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
   const [viewingReceipt, setViewingReceipt] = useState({
@@ -105,31 +107,33 @@ export function SuppliersPage({ profileOverride = null }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setFormError('');
-    setSubmitting(true);
-    try {
-      await createSupplierInvoice({
-        supplierName,
-        totalAmount,
-        paidAmount: effectivePaidAmount,
-        note,
-        receiptBase64,
-        profile,
-        storeName,
-      });
-      showToast({ message: 'تم تسجيل فاتورة المورد بنجاح.', type: 'success' });
-      setSupplierName('');
-      setTotalAmount('');
-      setPaymentStatus('credit');
-      setPaidAmount('');
-      setNote('');
-      setReceiptBase64('');
-      setShowForm(false);
-    } catch (err) {
-      setFormError(err.message || 'تعذّر حفظ فاتورة المورد.');
-    } finally {
-      setSubmitting(false);
-    }
+    await runWithLock(async () => {
+      setFormError('');
+      try {
+        await createSupplierInvoice({
+          supplierName,
+          totalAmount,
+          paidAmount: effectivePaidAmount,
+          note,
+          receiptBase64,
+          profile,
+          storeName,
+        });
+        await triggerLightHaptic();
+        showToast({ message: 'تم تسجيل فاتورة المورد بنجاح.', type: 'success' });
+        setSupplierName('');
+        setTotalAmount('');
+        setPaymentStatus('credit');
+        setPaidAmount('');
+        setNote('');
+        setReceiptBase64('');
+        setShowForm(false);
+      } catch (err) {
+        const msg = err.message || 'تعذّر حفظ فاتورة المورد.';
+        setFormError(msg);
+        showToast({ message: msg, type: 'error' });
+      }
+    });
   };
 
   const handleOpenReceipt = async (invoice) => {
@@ -394,10 +398,10 @@ export function SuppliersPage({ profileOverride = null }) {
 
           <button
             type="submit"
-            disabled={submitting || compressing}
+            disabled={isSubmitting || compressing}
             className="w-full min-h-[52px] rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-extrabold text-base transition"
           >
-            {submitting ? 'جاري تسجيل الفاتورة...' : 'حفظ فاتورة المورد'}
+            {isSubmitting ? 'جاري الحفظ...' : 'حفظ فاتورة المورد'}
           </button>
         </form>
       )}

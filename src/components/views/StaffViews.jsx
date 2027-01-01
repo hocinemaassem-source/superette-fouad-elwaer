@@ -24,6 +24,8 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useBranding } from '../../context/BrandingContext';
 import { useFirestoreCollection } from '../../hooks/useFirestoreCollection';
+import { useSubmitLock } from '../../hooks/useSubmitLock';
+import { triggerLightHaptic } from '../../services/nativeBridge';
 import { useToast } from '../ui/ToastContext';
 import { CardSkeleton } from '../ui/LoadingSkeleton';
 import { EmptyState } from '../ui/EmptyState';
@@ -66,6 +68,7 @@ export function StaffQuickAddView({ profileOverride = null }) {
   const profile = profileOverride || authProfile;
   const { storeName } = useBranding();
   const { showToast } = useToast();
+  const { isSubmitting, runWithLock } = useSubmitLock();
 
   const customersQuery = useFirestoreCollection(COLLECTIONS.CUSTOMERS, {
     maxItems: 200,
@@ -98,7 +101,6 @@ export function StaffQuickAddView({ profileOverride = null }) {
   // Shared amount & note state
   const [amountValue, setAmountValue] = useState('');
   const [noteValue, setNoteValue] = useState('');
-  const [submitting, setSubmitting] = useState(false);
 
   const selectedCustomer = useMemo(
     () => customersQuery.items.find((c) => c.id === selectedCustomerId) || null,
@@ -161,87 +163,88 @@ export function StaffQuickAddView({ profileOverride = null }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!isFirebaseConfigured || !db) {
-      showToast({ message: 'اتصال Firebase غير مهيأ بعد.', type: 'error' });
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      if (isCreditAction) {
-        if (!selectedCustomerId) {
-          showToast({ message: 'يرجى اختيار الزبون من القائمة أولاً.', type: 'error' });
-          setSubmitting(false);
-          return;
-        }
-        const numericAmount = Number(amountValue);
-        if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-          showToast({ message: 'يرجى إدخال مبلغ صحيح أكبر من الصفر.', type: 'error' });
-          setSubmitting(false);
-          return;
-        }
-
-        await recordCreditTransaction({
-          customerId: selectedCustomerId,
-          type:
-            selectedAction.id === 'payment'
-              ? CREDIT_TX_TYPES.PAYMENT
-              : CREDIT_TX_TYPES.DEBT,
-          amount: numericAmount,
-          note: noteValue,
-          profile,
-        });
-        setAmountValue('');
-        setNoteValue('');
-        showToast({ message: `تم ${selectedAction.label} بنجاح.`, type: 'success' });
-      } else if (isSupplierAction) {
-        await createSupplierInvoice({
-          supplierName,
-          totalAmount: amountValue,
-          paidAmount: effectiveSupplierPaid,
-          note: noteValue,
-          receiptBase64,
-          profile,
-          storeName,
-        });
-        setSupplierName('');
-        setAmountValue('');
-        setPaidAmountValue('');
-        setPaymentStatus('paid');
-        setReceiptBase64('');
-        setNoteValue('');
-        showToast({ message: 'تم تسجيل فاتورة المورد بنجاح.', type: 'success' });
-      } else if (isExpenseAction) {
-        await createExpense({
-          category: expenseCategory,
-          amount: amountValue,
-          note: noteValue,
-          profile,
-          storeName,
-        });
-        setAmountValue('');
-        setNoteValue('');
-        showToast({ message: `تم تسجيل مصروف (${expenseCategory}) بنجاح.`, type: 'success' });
-      } else if (isLowStockAction) {
-        await createLowStockItem({
-          itemName: lowStockName,
-          urgency: lowStockUrgency,
-          note: noteValue,
-          profile,
-          storeName,
-        });
-        setLowStockName('');
-        setNoteValue('');
-        showToast({ message: 'تم إرسال تنبيه النقص بنجاح.', type: 'success' });
+    await runWithLock(async () => {
+      if (!isFirebaseConfigured || !db) {
+        showToast({ message: 'اتصال Firebase غير مهيأ بعد.', type: 'error' });
+        return;
       }
-    } catch (err) {
-      showToast({
-        message: err?.message || 'تعذّر حفظ السجل. تحقق من الاتصال أو الصلاحيات.',
-        type: 'error',
-      });
-    } finally {
-      setSubmitting(false);
-    }
+
+      try {
+        if (isCreditAction) {
+          if (!selectedCustomerId) {
+            showToast({ message: 'يرجى اختيار الزبون من القائمة أولاً.', type: 'error' });
+            return;
+          }
+          const numericAmount = Number(amountValue);
+          if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+            showToast({ message: 'يرجى إدخال مبلغ صحيح أكبر من الصفر.', type: 'error' });
+            return;
+          }
+
+          await recordCreditTransaction({
+            customerId: selectedCustomerId,
+            type:
+              selectedAction.id === 'payment'
+                ? CREDIT_TX_TYPES.PAYMENT
+                : CREDIT_TX_TYPES.DEBT,
+            amount: numericAmount,
+            note: noteValue,
+            profile,
+          });
+          await triggerLightHaptic();
+          setAmountValue('');
+          setNoteValue('');
+          showToast({ message: `تم ${selectedAction.label} بنجاح.`, type: 'success' });
+        } else if (isSupplierAction) {
+          await createSupplierInvoice({
+            supplierName,
+            totalAmount: amountValue,
+            paidAmount: effectiveSupplierPaid,
+            note: noteValue,
+            receiptBase64,
+            profile,
+            storeName,
+          });
+          await triggerLightHaptic();
+          setSupplierName('');
+          setAmountValue('');
+          setPaidAmountValue('');
+          setPaymentStatus('paid');
+          setReceiptBase64('');
+          setNoteValue('');
+          showToast({ message: 'تم تسجيل فاتورة المورد بنجاح.', type: 'success' });
+        } else if (isExpenseAction) {
+          await createExpense({
+            category: expenseCategory,
+            amount: amountValue,
+            note: noteValue,
+            profile,
+            storeName,
+          });
+          await triggerLightHaptic();
+          setAmountValue('');
+          setNoteValue('');
+          showToast({ message: `تم تسجيل مصروف (${expenseCategory}) بنجاح.`, type: 'success' });
+        } else if (isLowStockAction) {
+          await createLowStockItem({
+            itemName: lowStockName,
+            urgency: lowStockUrgency,
+            note: noteValue,
+            profile,
+            storeName,
+          });
+          await triggerLightHaptic();
+          setLowStockName('');
+          setNoteValue('');
+          showToast({ message: 'تم إرسال تنبيه النقص بنجاح.', type: 'success' });
+        }
+      } catch (err) {
+        showToast({
+          message: err?.message || 'تعذّر حفظ السجل. تحقق من الاتصال أو الصلاحيات.',
+          type: 'error',
+        });
+      }
+    });
   };
 
   return (
@@ -640,7 +643,11 @@ export function StaffQuickAddView({ profileOverride = null }) {
                     className="w-12 h-12 object-cover rounded-lg shrink-0"
                   />
                   <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                    صورة البون جاهزة ({Math.max(1, Math.round(estimateDataUrlBytes(receiptBase64) / 1024))} KB)
+                    صورة البون جاهزة (
+                    <span dir="ltr" className="inline-block tabular-nums">
+                      {Math.max(1, Math.round(estimateDataUrlBytes(receiptBase64) / 1024))} KB
+                    </span>
+                    )
                   </span>
                 </div>
               )}
@@ -668,11 +675,11 @@ export function StaffQuickAddView({ profileOverride = null }) {
 
         <button
           type="submit"
-          disabled={submitting || compressing}
+          disabled={isSubmitting || compressing}
           className="w-full min-h-[52px] rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-extrabold text-base inline-flex items-center justify-center gap-2 transition"
         >
           <Send className="w-5 h-5" aria-hidden="true" />
-          <span>{submitting ? 'جاري التسجيل...' : `حفظ ${selectedAction.label}`}</span>
+          <span>{isSubmitting ? 'جاري الحفظ...' : `حفظ ${selectedAction.label}`}</span>
         </button>
       </form>
 
@@ -758,40 +765,40 @@ export function StaffReadOnlyListView({
 export function StaffShiftCloseView() {
   const { profile } = useAuth();
   const { showToast } = useToast();
+  const { isSubmitting, runWithLock } = useSubmitLock();
   const [cashCounted, setCashCounted] = useState('');
   const [note, setNote] = useState('');
-  const [submitting, setSubmitting] = useState(false);
 
   const handleCloseShift = async (e) => {
     e.preventDefault();
-    if (!isFirebaseConfigured || !db) {
-      showToast({ message: 'اتصال Firebase غير مهيأ بعد.', type: 'error' });
-      return;
-    }
+    await runWithLock(async () => {
+      if (!isFirebaseConfigured || !db) {
+        showToast({ message: 'اتصال Firebase غير مهيأ بعد.', type: 'error' });
+        return;
+      }
 
-    const numericCash = Number(cashCounted);
-    if (!Number.isFinite(numericCash) || numericCash < 0) {
-      showToast({ message: 'يرجى إدخال المبلغ الموجود في الصندوق بشكل صحيح.', type: 'error' });
-      return;
-    }
+      const numericCash = Number(cashCounted);
+      if (!Number.isFinite(numericCash) || numericCash < 0) {
+        showToast({ message: 'يرجى إدخال المبلغ الموجود في الصندوق بشكل صحيح.', type: 'error' });
+        return;
+      }
 
-    setSubmitting(true);
-    try {
-      await addDoc(collection(db, COLLECTIONS.SHIFT_CLOSINGS), {
-        cashCounted: numericCash,
-        note: note.trim(),
-        createdBy: profile.uid,
-        createdByName: profile.name,
-        createdAt: serverTimestamp(),
-      });
-      setCashCounted('');
-      setNote('');
-      showToast({ message: 'تم إغلاق المناوبة وإرسال التقرير للمالك.', type: 'success' });
-    } catch {
-      showToast({ message: 'تعذّر تسجيل إغلاق المناوبة.', type: 'error' });
-    } finally {
-      setSubmitting(false);
-    }
+      try {
+        await addDoc(collection(db, COLLECTIONS.SHIFT_CLOSINGS), {
+          cashCounted: numericCash,
+          note: note.trim(),
+          createdBy: profile.uid,
+          createdByName: profile.name,
+          createdAt: serverTimestamp(),
+        });
+        await triggerLightHaptic();
+        setCashCounted('');
+        setNote('');
+        showToast({ message: 'تم إغلاق المناوبة وإرسال التقرير للمالك.', type: 'success' });
+      } catch {
+        showToast({ message: 'تعذّر تسجيل إغلاق المناوبة.', type: 'error' });
+      }
+    });
   };
 
   return (
@@ -849,10 +856,10 @@ export function StaffShiftCloseView() {
 
       <button
         type="submit"
-        disabled={submitting}
+        disabled={isSubmitting}
         className="w-full min-h-[52px] rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-extrabold text-base transition"
       >
-        {submitting ? 'جاري الإغلاق...' : 'تأكيد إغلاق المناوبة'}
+        {isSubmitting ? 'جاري الحفظ...' : 'تأكيد إغلاق المناوبة'}
       </button>
     </form>
   );

@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, PlusCircle } from 'lucide-react';
 import { COLLECTIONS, ROLES } from '../../config/appConfig';
 import { useAuth } from '../../context/AuthContext';
 import { useBranding } from '../../context/BrandingContext';
 import { useFirestoreCollection } from '../../hooks/useFirestoreCollection';
 import { useToast } from '../../components/ui/ToastContext';
+import { useSubmitLock } from '../../hooks/useSubmitLock';
+import { triggerLightHaptic } from '../../services/nativeBridge';
 import { CardSkeleton } from '../../components/ui/LoadingSkeleton';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
@@ -17,6 +19,8 @@ export function LowStockPage({ profileOverride = null }) {
   const isOwner = profile?.role === ROLES.OWNER;
   const { storeName } = useBranding();
   const { showToast } = useToast();
+  const { isSubmitting, runWithLock } = useSubmitLock();
+  const markingRef = useRef(false);
 
   const lowStockQuery = useFirestoreCollection(COLLECTIONS.LOW_STOCK, {
     maxItems: 100,
@@ -26,40 +30,45 @@ export function LowStockPage({ profileOverride = null }) {
   const [itemName, setItemName] = useState('');
   const [urgency, setUrgency] = useState(LOW_STOCK_URGENCIES.URGENT);
   const [note, setNote] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [markingId, setMarkingId] = useState('');
   const [formError, setFormError] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setFormError('');
-    setSubmitting(true);
-    try {
-      await createLowStockItem({
-        itemName,
-        urgency,
-        note,
-        profile,
-        storeName,
-      });
-      setItemName('');
-      setNote('');
-      showToast({ message: 'تم إرسال تنبيه النقص إلى المالك فوراً.', type: 'success' });
-    } catch (err) {
-      setFormError(err.message || 'تعذّر تسجيل النقص.');
-    } finally {
-      setSubmitting(false);
-    }
+    await runWithLock(async () => {
+      setFormError('');
+      try {
+        await createLowStockItem({
+          itemName,
+          urgency,
+          note,
+          profile,
+          storeName,
+        });
+        await triggerLightHaptic();
+        setItemName('');
+        setNote('');
+        showToast({ message: 'تم إرسال تنبيه النقص إلى المالك فوراً.', type: 'success' });
+      } catch (err) {
+        const msg = err.message || 'تعذّر تسجيل النقص.';
+        setFormError(msg);
+        showToast({ message: msg, type: 'error' });
+      }
+    });
   };
 
   const handleMarkPurchased = async (itemId) => {
+    if (markingRef.current) return;
+    markingRef.current = true;
     setMarkingId(itemId);
     try {
       await markLowStockPurchased(itemId);
+      await triggerLightHaptic();
       showToast({ message: 'تم تحديد المنتج كـ «تم الشراء».', type: 'success' });
     } catch {
       showToast({ message: 'تعذّر تحديث حالة المنتج.', type: 'error' });
     } finally {
+      markingRef.current = false;
       setMarkingId('');
     }
   };
@@ -141,10 +150,10 @@ export function LowStockPage({ profileOverride = null }) {
 
         <button
           type="submit"
-          disabled={submitting}
+          disabled={isSubmitting}
           className="w-full min-h-[52px] rounded-2xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-extrabold text-base transition"
         >
-          {submitting ? 'جاري الإرسال...' : 'إبلاغ عن نقص السلعة'}
+          {isSubmitting ? 'جاري الحفظ...' : 'إبلاغ عن نقص السلعة'}
         </button>
       </form>
 

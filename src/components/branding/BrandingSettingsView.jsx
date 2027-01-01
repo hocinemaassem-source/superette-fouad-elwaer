@@ -3,6 +3,8 @@ import { Upload, RotateCcw, Save } from 'lucide-react';
 import { StoreLogo } from '../StoreLogo';
 import { useBranding } from '../../context/BrandingContext';
 import { useToast } from '../ui/ToastContext';
+import { useSubmitLock } from '../../hooks/useSubmitLock';
+import { triggerLightHaptic } from '../../services/nativeBridge';
 import { CardSkeleton } from '../ui/LoadingSkeleton';
 import { APP_CONFIG } from '../../config/appConfig';
 
@@ -54,12 +56,12 @@ function compressImageToBase64(file) {
 export function BrandingSettingsView() {
   const { storeName, logoBase64, loadingBranding, saveBranding } = useBranding();
   const { showToast } = useToast();
+  const { isSubmitting: saving, runWithLock } = useSubmitLock();
   const fileInputRef = useRef(null);
 
   const [draftName, setDraftName] = useState(storeName);
   const [draftLogo, setDraftLogo] = useState(logoBase64);
   const [dirty, setDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!dirty) {
@@ -89,16 +91,16 @@ export function BrandingSettingsView() {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    setSaving(true);
-    try {
-      await saveBranding({ storeName: draftName, logoBase64: draftLogo });
-      setDirty(false);
-      showToast({ message: 'تم تحديث هوية وشعار المتجر بنجاح.', type: 'success' });
-    } catch (err) {
-      showToast({ message: err.message || 'تعذّر حفظ الإعدادات.', type: 'error' });
-    } finally {
-      setSaving(false);
-    }
+    await runWithLock(async () => {
+      try {
+        await saveBranding({ storeName: draftName, logoBase64: draftLogo });
+        await triggerLightHaptic();
+        setDirty(false);
+        showToast({ message: 'تم تحديث هوية وشعار المتجر بنجاح.', type: 'success' });
+      } catch (err) {
+        showToast({ message: err.message || 'تعذّر حفظ الإعدادات.', type: 'error' });
+      }
+    });
   };
 
   return (

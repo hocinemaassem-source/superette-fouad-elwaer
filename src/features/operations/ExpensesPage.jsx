@@ -5,6 +5,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useBranding } from '../../context/BrandingContext';
 import { useFirestoreCollection } from '../../hooks/useFirestoreCollection';
 import { useToast } from '../../components/ui/ToastContext';
+import { useSubmitLock } from '../../hooks/useSubmitLock';
+import { triggerLightHaptic } from '../../services/nativeBridge';
 import { CardSkeleton, StatSkeleton } from '../../components/ui/LoadingSkeleton';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
@@ -17,6 +19,7 @@ export function ExpensesPage({ profileOverride = null }) {
   const profile = profileOverride || authProfile;
   const { storeName } = useBranding();
   const { showToast } = useToast();
+  const { isSubmitting, runWithLock } = useSubmitLock();
 
   const expensesQuery = useFirestoreCollection(COLLECTIONS.EXPENSES, {
     maxItems: 100,
@@ -26,7 +29,6 @@ export function ExpensesPage({ profileOverride = null }) {
   const [category, setCategory] = useState(EXPENSE_CATEGORIES[0]);
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
   const todaysTotal = useMemo(
@@ -36,24 +38,26 @@ export function ExpensesPage({ profileOverride = null }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setFormError('');
-    setSubmitting(true);
-    try {
-      await createExpense({
-        category,
-        amount,
-        note,
-        profile,
-        storeName,
-      });
-      setAmount('');
-      setNote('');
-      showToast({ message: `تم تسجيل مصروف (${category}) بنجاح.`, type: 'success' });
-    } catch (err) {
-      setFormError(err.message || 'تعذّر تسجيل المصروف.');
-    } finally {
-      setSubmitting(false);
-    }
+    await runWithLock(async () => {
+      setFormError('');
+      try {
+        await createExpense({
+          category,
+          amount,
+          note,
+          profile,
+          storeName,
+        });
+        await triggerLightHaptic();
+        setAmount('');
+        setNote('');
+        showToast({ message: `تم تسجيل مصروف (${category}) بنجاح.`, type: 'success' });
+      } catch (err) {
+        const msg = err.message || 'تعذّر تسجيل المصروف.';
+        setFormError(msg);
+        showToast({ message: msg, type: 'error' });
+      }
+    });
   };
 
   const isLoading = expensesQuery.loading && expensesQuery.items.length === 0;
@@ -161,10 +165,10 @@ export function ExpensesPage({ profileOverride = null }) {
 
         <button
           type="submit"
-          disabled={submitting}
+          disabled={isSubmitting}
           className="w-full min-h-[52px] rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-extrabold text-base transition"
         >
-          {submitting ? 'جاري التسجيل...' : 'حفظ المصروف'}
+          {isSubmitting ? 'جاري الحفظ...' : 'حفظ المصروف'}
         </button>
       </form>
 

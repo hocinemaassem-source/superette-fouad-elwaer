@@ -5,6 +5,8 @@ import { MoneyAmount, PhoneNumber } from '../../components/ui/LtrValue';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { useToast } from '../../components/ui/ToastContext';
 import { useBranding } from '../../context/BrandingContext';
+import { useSubmitLock } from '../../hooks/useSubmitLock';
+import { triggerLightHaptic } from '../../services/nativeBridge';
 import { submitCorrectionRequest } from './creditService';
 import { buildWhatsAppReminderUrl, toDateSafe } from './creditUtils';
 
@@ -17,9 +19,9 @@ export function CustomerTransactionsSheet({
 }) {
   const { showToast } = useToast();
   const { storeName } = useBranding();
+  const { isSubmitting, runWithLock } = useSubmitLock();
   const [correctingTxId, setCorrectingTxId] = useState(null);
   const [reason, setReason] = useState('');
-  const [submitting, setSubmitting] = useState(false);
 
   if (!open || !customer) return null;
 
@@ -35,24 +37,24 @@ export function CustomerTransactionsSheet({
 
   const handleSendCorrection = async (e, txId) => {
     e.preventDefault();
-    setSubmitting(true);
-    try {
-      await submitCorrectionRequest({
-        targetDocId: txId,
-        reason,
-        profile,
-      });
-      showToast({
-        message: 'تم إرسال طلب التصحيح إلى المالك للمراجعة.',
-        type: 'success',
-      });
-      setCorrectingTxId(null);
-      setReason('');
-    } catch (err) {
-      showToast({ message: err.message || 'تعذّر إرسال طلب التصحيح.', type: 'error' });
-    } finally {
-      setSubmitting(false);
-    }
+    await runWithLock(async () => {
+      try {
+        await submitCorrectionRequest({
+          targetDocId: txId,
+          reason,
+          profile,
+        });
+        await triggerLightHaptic();
+        showToast({
+          message: 'تم إرسال طلب التصحيح إلى المالك للمراجعة.',
+          type: 'success',
+        });
+        setCorrectingTxId(null);
+        setReason('');
+      } catch (err) {
+        showToast({ message: err.message || 'تعذّر إرسال طلب التصحيح.', type: 'error' });
+      }
+    });
   };
 
   return (
@@ -183,11 +185,11 @@ export function CustomerTransactionsSheet({
                           <div className="flex items-center gap-2">
                             <button
                               type="submit"
-                              disabled={submitting}
-                              className="flex-1 min-h-[48px] rounded-xl bg-amber-600 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5"
+                              disabled={isSubmitting}
+                              className="flex-1 min-h-[48px] rounded-xl bg-amber-600 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
                             >
                               <Send className="w-3.5 h-3.5" />
-                              <span>{submitting ? 'جاري الإرسال...' : 'إرسال للمالك'}</span>
+                              <span>{isSubmitting ? 'جاري الحفظ...' : 'إرسال للمالك'}</span>
                             </button>
                             <button
                               type="button"

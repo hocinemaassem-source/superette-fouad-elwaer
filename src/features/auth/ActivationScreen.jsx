@@ -5,6 +5,8 @@ import { useActivation } from '../../context/ActivationContext';
 import { useBranding } from '../../context/BrandingContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../components/ui/ToastContext';
+import { useSubmitLock } from '../../hooks/useSubmitLock';
+import { triggerLightHaptic } from '../../services/nativeBridge';
 import { isFirebaseConfigured } from '../../firebase/config';
 import { normalizeActivationCode } from '../../services/deviceLock';
 
@@ -13,29 +15,31 @@ export function ActivationScreen() {
   const { storeName } = useBranding();
   const { isDark, toggleTheme } = useTheme();
   const { showToast } = useToast();
+  const { isSubmitting: submitting, runWithLock } = useSubmitLock();
 
   const [codeInput, setCodeInput] = useState('');
   const [error, setError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
-    const cleanCode = normalizeActivationCode(codeInput);
-    if (!cleanCode) {
-      setError('يرجى إدخال كود التفعيل أولاً.');
-      return;
-    }
+    await runWithLock(async () => {
+      setError('');
+      const cleanCode = normalizeActivationCode(codeInput);
+      if (!cleanCode) {
+        setError('يرجى إدخال كود التفعيل أولاً.');
+        return;
+      }
 
-    setSubmitting(true);
-    try {
-      await activateWithCode(cleanCode);
-      showToast({ message: 'تم تفعيل التطبيق على هذا الجهاز بنجاح.', type: 'success' });
-    } catch (err) {
-      setError(err.message || 'كود التفعيل غير صالح أو موقوف.');
-    } finally {
-      setSubmitting(false);
-    }
+      try {
+        await activateWithCode(cleanCode);
+        await triggerLightHaptic();
+        showToast({ message: 'تم تفعيل التطبيق على هذا الجهاز بنجاح.', type: 'success' });
+      } catch (err) {
+        const msg = err.message || 'كود التفعيل غير صالح أو موقوف.';
+        setError(msg);
+        showToast({ message: msg, type: 'error' });
+      }
+    });
   };
 
   const activeError = error || revocationError;

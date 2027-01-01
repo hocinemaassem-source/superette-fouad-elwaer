@@ -2,11 +2,14 @@ import { useState } from 'react';
 import { X, UserPlus } from 'lucide-react';
 import { APP_CONFIG } from '../../config/appConfig';
 import { useToast } from '../../components/ui/ToastContext';
+import { useSubmitLock } from '../../hooks/useSubmitLock';
+import { triggerLightHaptic } from '../../services/nativeBridge';
 import { createCustomer } from './creditService';
 import { isValidAlgerianPhone, normalizeAlgerianPhone } from './creditUtils';
 
 export function AddCustomerModal({ open, onClose, profile, defaultCreditLimit }) {
   const { showToast } = useToast();
+  const { isSubmitting, runWithLock } = useSubmitLock();
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [creditLimit, setCreditLimit] = useState(
@@ -15,53 +18,54 @@ export function AddCustomerModal({ open, onClose, profile, defaultCreditLimit })
   const [nextDueDate, setNextDueDate] = useState('');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
 
   if (!open) return null;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
+    await runWithLock(async () => {
+      setError('');
 
-    const cleanName = fullName.trim();
-    const cleanPhone = normalizeAlgerianPhone(phone);
-    const numericLimit = Number(creditLimit);
+      const cleanName = fullName.trim();
+      const cleanPhone = normalizeAlgerianPhone(phone);
+      const numericLimit = Number(creditLimit);
 
-    if (cleanName.length < 2) {
-      setError('يرجى إدخال الاسم الكامل للزبون.');
-      return;
-    }
-    if (!isValidAlgerianPhone(cleanPhone)) {
-      setError('رقم الهاتف الجزائري غير صالح (10 أرقام تبدأ بـ 05 أو 06 أو 07).');
-      return;
-    }
-    if (!Number.isFinite(numericLimit) || numericLimit <= 0) {
-      setError('يرجى إدخال سقف كريدي صحيح أكبر من الصفر.');
-      return;
-    }
+      if (cleanName.length < 2) {
+        setError('يرجى إدخال الاسم الكامل للزبون.');
+        return;
+      }
+      if (!isValidAlgerianPhone(cleanPhone)) {
+        setError('رقم الهاتف الجزائري غير صالح (10 أرقام تبدأ بـ 05 أو 06 أو 07).');
+        return;
+      }
+      if (!Number.isFinite(numericLimit) || numericLimit <= 0) {
+        setError('يرجى إدخال سقف كريدي صحيح أكبر من الصفر.');
+        return;
+      }
 
-    setSubmitting(true);
-    try {
-      await createCustomer({
-        fullName: cleanName,
-        phone: cleanPhone,
-        creditLimit: numericLimit,
-        nextDueDate,
-        notes,
-        profile,
-      });
-      showToast({ message: `تمت إضافة حساب الزبون «${cleanName}» بنجاح.`, type: 'success' });
-      setFullName('');
-      setPhone('');
-      setCreditLimit(String(defaultCreditLimit || APP_CONFIG.DEFAULT_CREDIT_LIMIT));
-      setNextDueDate('');
-      setNotes('');
-      onClose();
-    } catch (err) {
-      setError(err.message || 'تعذّر حفظ حساب الزبون.');
-    } finally {
-      setSubmitting(false);
-    }
+      try {
+        await createCustomer({
+          fullName: cleanName,
+          phone: cleanPhone,
+          creditLimit: numericLimit,
+          nextDueDate,
+          notes,
+          profile,
+        });
+        await triggerLightHaptic();
+        showToast({ message: `تمت إضافة حساب الزبون «${cleanName}» بنجاح.`, type: 'success' });
+        setFullName('');
+        setPhone('');
+        setCreditLimit(String(defaultCreditLimit || APP_CONFIG.DEFAULT_CREDIT_LIMIT));
+        setNextDueDate('');
+        setNotes('');
+        onClose();
+      } catch (err) {
+        const msg = err.message || 'تعذّر حفظ حساب الزبون.';
+        setError(msg);
+        showToast({ message: msg, type: 'error' });
+      }
+    });
   };
 
   return (
@@ -196,10 +200,10 @@ export function AddCustomerModal({ open, onClose, profile, defaultCreditLimit })
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={isSubmitting}
             className="w-full min-h-[52px] rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-extrabold text-base transition"
           >
-            {submitting ? 'جاري الحفظ...' : 'حفظ حساب الزبون'}
+            {isSubmitting ? 'جاري الحفظ...' : 'حفظ حساب الزبون'}
           </button>
         </form>
       </div>

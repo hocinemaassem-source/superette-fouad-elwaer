@@ -242,8 +242,21 @@ export function OwnerCollectionView({
   );
 }
 
-export function OwnerMoreView({ initialSubView = null, profileOverride = null }) {
-  const [subView, setSubView] = useState(initialSubView);
+export function OwnerMoreView({
+  initialSubView = null,
+  subView: controlledSubView,
+  onSubViewChange = null,
+  profileOverride = null,
+}) {
+  const [internalSubView, setInternalSubView] = useState(initialSubView);
+  const subView = controlledSubView !== undefined ? controlledSubView : internalSubView;
+  const setSubView = (next) => {
+    if (typeof onSubViewChange === 'function') {
+      onSubViewChange(next);
+    } else {
+      setInternalSubView(next);
+    }
+  };
   const [checkingSync, setCheckingSync] = useState(false);
   const { showToast } = useToast();
 

@@ -13,6 +13,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useBranding } from '../../context/BrandingContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../ui/ToastContext';
+import { useSubmitLock } from '../../hooks/useSubmitLock';
+import { triggerLightHaptic } from '../../services/nativeBridge';
 import { APP_CONFIG } from '../../config/appConfig';
 import { isFirebaseConfigured } from '../../firebase/config';
 
@@ -21,31 +23,33 @@ export function LoginScreen() {
   const { storeName } = useBranding();
   const { isDark, toggleTheme } = useTheme();
   const { showToast } = useToast();
+  const { isSubmitting: submitting, runWithLock } = useSubmitLock();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setFormError('');
+    await runWithLock(async () => {
+      setFormError('');
 
-    if (!email.trim() || !password) {
-      setFormError('يرجى إدخال البريد الإلكتروني وكلمة المرور.');
-      return;
-    }
+      if (!email.trim() || !password) {
+        setFormError('يرجى إدخال البريد الإلكتروني وكلمة المرور.');
+        return;
+      }
 
-    setSubmitting(true);
-    try {
-      await signIn(email, password);
-      showToast({ message: 'مرحباً بك! تم تسجيل الدخول بنجاح.', type: 'success' });
-    } catch (err) {
-      setFormError(err.message || 'تعذّر تسجيل الدخول.');
-    } finally {
-      setSubmitting(false);
-    }
+      try {
+        await signIn(email, password);
+        await triggerLightHaptic();
+        showToast({ message: 'مرحباً بك! تم تسجيل الدخول بنجاح.', type: 'success' });
+      } catch (err) {
+        const msg = err.message || 'تعذّر تسجيل الدخول.';
+        setFormError(msg);
+        showToast({ message: msg, type: 'error' });
+      }
+    });
   };
 
   const activeError = formError || authError;

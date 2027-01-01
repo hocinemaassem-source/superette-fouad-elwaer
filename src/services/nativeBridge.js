@@ -1,4 +1,5 @@
 import { App as CapApp } from '@capacitor/app';
+import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { SplashScreen } from '@capacitor/splash-screen';
 
@@ -6,6 +7,19 @@ function isNativePlatform() {
   if (typeof window === 'undefined') return false;
   const cap = window.Capacitor;
   return Boolean(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
+}
+
+/**
+ * Triggers a light native haptic impact after successful save actions.
+ * Safely no-ops on web or devices without haptics support.
+ */
+export async function triggerLightHaptic() {
+  if (!isNativePlatform()) return;
+  try {
+    await Haptics.impact({ style: ImpactStyle.Light });
+  } catch {
+    // Ignore on platforms where haptics are unavailable
+  }
 }
 
 /**
@@ -45,6 +59,7 @@ export function registerAndroidBackButton({ canNavigateBack, onNavigateBack, onE
 
   let lastBackPress = 0;
   let listenerHandle = null;
+  let disposed = false;
 
   CapApp.addListener('backButton', () => {
     if (canNavigateBack()) {
@@ -61,15 +76,25 @@ export function registerAndroidBackButton({ canNavigateBack, onNavigateBack, onE
         onExitPrompt();
       }
     }
-  }).then((handle) => {
-    listenerHandle = handle;
-  }).catch(() => {
-    // Ignore safely
-  });
+  })
+    .then((handle) => {
+      if (disposed) {
+        if (handle && typeof handle.remove === 'function') {
+          handle.remove();
+        }
+        return;
+      }
+      listenerHandle = handle;
+    })
+    .catch(() => {
+      // Ignore safely
+    });
 
   return () => {
+    disposed = true;
     if (listenerHandle && typeof listenerHandle.remove === 'function') {
       listenerHandle.remove();
+      listenerHandle = null;
     }
   };
 }
