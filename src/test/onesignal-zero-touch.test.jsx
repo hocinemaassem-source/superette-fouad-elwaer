@@ -470,6 +470,10 @@ describe('OneSignal Zero-Touch Delivery & Native CapacitorHttp Regression', () =
     expect(fcmPlugin).toContain(
       'OneSignal.getNotifications().requestPermission(true, Continue.none())'
     );
+    expect(fcmPlugin).toContain('public void getOneSignalLogs(PluginCall call)');
+    expect(fcmPlugin).toContain('Runtime.getRuntime().exec(');
+    expect(fcmPlugin).toContain('"logcat", "-d", "-t"');
+    expect(fcmPlugin).toContain('https://api.onesignal.com');
   });
 
   it('fetches and refreshes native FCM diagnostic status in getOneSignalDiagnostics and enableOneSignalNotifications', async () => {
@@ -618,5 +622,50 @@ describe('OneSignal Zero-Touch Delivery & Native CapacitorHttp Regression', () =
         })
       ).error
     ).toBe('optIn failed');
+  });
+
+  it('fetches OneSignal logcat output safely via getOneSignalLogs on web and native', async () => {
+    const { getOneSignalLogs } = await import('../services/oneSignalNative');
+
+    const okPlugin = {
+      getOneSignalLogs: vi.fn().mockResolvedValue({
+        ok: true,
+        logs: 'D/OneSignal: initWithContext succeeded\nE/OneSignal: HTTP 400',
+        error: '',
+      }),
+    };
+
+    expect(
+      await getOneSignalLogs({ fcmPluginOverride: okPlugin, isNativeOverride: false })
+    ).toEqual({ ok: false, logs: '', error: '' });
+    expect(okPlugin.getOneSignalLogs).not.toHaveBeenCalled();
+
+    expect(
+      await getOneSignalLogs({ fcmPluginOverride: okPlugin, isNativeOverride: true })
+    ).toEqual({
+      ok: true,
+      logs: 'D/OneSignal: initWithContext succeeded\nE/OneSignal: HTTP 400',
+      error: '',
+    });
+
+    const missingPlugin = {};
+    expect(
+      await getOneSignalLogs({ fcmPluginOverride: missingPlugin, isNativeOverride: true })
+    ).toEqual({
+      ok: false,
+      logs: '',
+      error: 'Native OneSignal logs unavailable',
+    });
+
+    const throwingPlugin = {
+      getOneSignalLogs: vi.fn().mockRejectedValue(new Error('logcat denied')),
+    };
+    expect(
+      await getOneSignalLogs({ fcmPluginOverride: throwingPlugin, isNativeOverride: true })
+    ).toEqual({
+      ok: false,
+      logs: 'LOGCAT ERROR: logcat denied',
+      error: 'logcat denied',
+    });
   });
 });

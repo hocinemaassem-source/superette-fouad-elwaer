@@ -470,6 +470,42 @@ export async function forceNativeOneSignalOptIn({
 }
 
 /**
+ * Calls the native Android FcmDiagnostics Capacitor plugin to read the last
+ * OneSignal-filtered logcat lines and report if api.onesignal.com is unreachable.
+ */
+export async function getOneSignalLogs({
+  fcmPluginOverride = null,
+  isNativeOverride = null,
+} = {}) {
+  if (!isNativePlatform(isNativeOverride)) {
+    return { ok: false, logs: '', error: '' };
+  }
+
+  const plugin = fcmPluginOverride || FcmDiagnostics;
+  if (!plugin || typeof plugin.getOneSignalLogs !== 'function') {
+    return { ok: false, logs: '', error: 'Native OneSignal logs unavailable' };
+  }
+
+  try {
+    const res = await plugin.getOneSignalLogs();
+    const logs = res && typeof res.logs === 'string' ? res.logs.trim() : '';
+    const error = res && typeof res.error === 'string' ? res.error.trim() : '';
+    return {
+      ok: Boolean(res?.ok),
+      logs,
+      error,
+    };
+  } catch (err) {
+    const message = formatErrorMessage(err);
+    return {
+      ok: false,
+      logs: `LOGCAT ERROR: ${message}`,
+      error: message,
+    };
+  }
+}
+
+/**
  * Reads live OneSignal native notification permission, push subscription ID,
  * FCM token presence, native FCM getToken status, direct native OneSignal SDK status,
  * opt-in status, and last recorded error.

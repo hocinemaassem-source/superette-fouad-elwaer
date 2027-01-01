@@ -10,6 +10,7 @@ import {
   X,
   Users,
   CheckCircle2,
+  RefreshCw,
 } from 'lucide-react';
 import { doc, getDoc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../../firebase/config';
@@ -36,6 +37,7 @@ import {
 import {
   enableOneSignalNotifications,
   getOneSignalDiagnostics,
+  getOneSignalLogs,
   subscribeOneSignalDiagnostics,
 } from '../../services/oneSignalNative';
 import { updateCreditSettings } from '../credits/creditService';
@@ -69,6 +71,9 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
   const [processingCorrId, setProcessingCorrId] = useState('');
   const [loadingPushDiag, setLoadingPushDiag] = useState(true);
   const [enablingPush, setEnablingPush] = useState(false);
+  const [oneSignalLogs, setOneSignalLogs] = useState('');
+  const [oneSignalLogsError, setOneSignalLogsError] = useState('');
+  const [loadingLogs, setLoadingLogs] = useState(false);
   const [pushDiag, setPushDiag] = useState({
     supported: false,
     pluginDetected: false,
@@ -134,9 +139,20 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
         const status = await getOneSignalDiagnostics();
         if (active && status) {
           setPushDiag(status);
+          if (status.supported) {
+            setLoadingLogs(true);
+            const logsRes = await getOneSignalLogs();
+            if (active) {
+              setOneSignalLogs(logsRes.logs || '');
+              setOneSignalLogsError(logsRes.error || '');
+            }
+          }
         }
       } finally {
-        if (active) setLoadingPushDiag(false);
+        if (active) {
+          setLoadingPushDiag(false);
+          setLoadingLogs(false);
+        }
       }
     }
     void loadPushDiag();
@@ -150,11 +166,59 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
     };
   }, []);
 
+  const handleRefreshOneSignalLogs = async () => {
+    setLoadingLogs(true);
+    try {
+      const [status, logsRes] = await Promise.all([
+        getOneSignalDiagnostics(),
+        getOneSignalLogs(),
+      ]);
+      if (status) {
+        setPushDiag(status);
+      }
+      setOneSignalLogs(logsRes.logs || '');
+      setOneSignalLogsError(logsRes.error || '');
+      await triggerLightHaptic();
+      if (!status?.supported) {
+        showToast({
+          message: 'سجل OneSignal متاح داخل تطبيق Android فقط.',
+          type: 'info',
+        });
+      } else if (logsRes.error) {
+        showToast({
+          message: `تعذّر قراءة السجل أو الوصول إلى OneSignal: ${logsRes.error}`,
+          type: 'error',
+        });
+      } else {
+        showToast({
+          message: 'تم تحديث سجل OneSignal.',
+          type: 'success',
+        });
+      }
+    } catch (err) {
+      const message = err?.message || 'تعذّر تحديث سجل OneSignal.';
+      setOneSignalLogsError(message);
+      showToast({ message, type: 'error' });
+    } finally {
+      setLoadingLogs(false);
+    }
+  };
+
   const handleEnablePushNotifications = async () => {
     setEnablingPush(true);
     try {
       const next = await enableOneSignalNotifications();
       setPushDiag(next);
+      if (next.supported) {
+        setLoadingLogs(true);
+        try {
+          const logsRes = await getOneSignalLogs();
+          setOneSignalLogs(logsRes.logs || '');
+          setOneSignalLogsError(logsRes.error || '');
+        } finally {
+          setLoadingLogs(false);
+        }
+      }
       await triggerLightHaptic();
       const resolvedSubId = next.subscriptionId || next.nativeStatus?.id || '';
       const resolvedOptedIn = Boolean(next.permissionGranted || next.nativeStatus?.optedIn);
@@ -544,6 +608,42 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
                       </p>
                     </div>
                   )}
+                </div>
+
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 px-3 py-2 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-bold text-slate-700 dark:text-slate-300">
+                      سجل OneSignal (Logs)
+                    </p>
+                    <button
+                      type="button"
+                      disabled={loadingLogs}
+                      onClick={handleRefreshOneSignalLogs}
+                      aria-label="تحديث سجل OneSignal"
+                      className="min-h-[44px] min-w-[44px] px-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[11px] inline-flex items-center justify-center gap-1.5 disabled:opacity-60 transition shrink-0"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 shrink-0 ${loadingLogs ? 'animate-spin' : ''}`}
+                        aria-hidden="true"
+                      />
+                      <span>{loadingLogs ? 'جاري...' : 'تحديث'}</span>
+                    </button>
+                  </div>
+
+                  <pre
+                    dir="ltr"
+                    className={`max-h-48 overflow-y-auto rounded-lg border px-2.5 py-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-left select-all ${
+                      oneSignalLogsError
+                        ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900 text-rose-800 dark:text-rose-200'
+                        : 'bg-white dark:bg-slate-900 border-slate-200/70 dark:border-slate-800 text-slate-800 dark:text-slate-100'
+                    }`}
+                  >
+                    {loadingLogs
+                      ? 'جاري قراءة سجل OneSignal...'
+                      : !pushDiag.supported
+                        ? 'غير متاح خارج تطبيق Android'
+                        : oneSignalLogs || oneSignalLogsError || 'لا توجد أسطر سجل لـ OneSignal حالياً. اضغط "تحديث" بعد تفعيل الإشعارات.'}
+                  </pre>
                 </div>
 
                 {pushDiag.lastError && (
