@@ -7,8 +7,11 @@ import {
   FileSpreadsheet,
   Activity,
   Download,
+  Database,
 } from 'lucide-react';
-import { COLLECTIONS } from '../../config/appConfig';
+import { COLLECTIONS, ROLES } from '../../config/appConfig';
+import { useAuth } from '../../context/AuthContext';
+import { useBranding } from '../../context/BrandingContext';
 import { useFirestoreCollection } from '../../hooks/useFirestoreCollection';
 import { useToast } from '../../components/ui/ToastContext';
 import { CardSkeleton, StatSkeleton } from '../../components/ui/LoadingSkeleton';
@@ -18,6 +21,8 @@ import { MoneyAmount, OperationDateTime } from '../../components/ui/LtrValue';
 import { sumTotalCredits } from '../credits/creditUtils';
 import { sumRemainingSupplierDebt, sumTodaysExpenses } from '../operations/operationsUtils';
 import { exportReportToCsv } from '../../services/exportCsv';
+import { exportJsonBackup } from '../../services/exportJsonBackup';
+import { triggerLightHaptic } from '../../services/nativeBridge';
 import {
   buildActivityFeed,
   countUrgentLowStock,
@@ -46,7 +51,11 @@ const KIND_BADGE_STYLES = {
   shift: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200',
 };
 
-export function OwnerDashboardPage({ onNavigate }) {
+export function OwnerDashboardPage({ onNavigate, profileOverride = null }) {
+  const { profile: authProfile } = useAuth();
+  const profile = profileOverride || authProfile;
+  const isOwner = profile?.role === ROLES.OWNER;
+  const { storeName } = useBranding();
   const { showToast } = useToast();
 
   const customersQuery = useFirestoreCollection(COLLECTIONS.CUSTOMERS, { maxItems: 200 });
@@ -59,6 +68,7 @@ export function OwnerDashboardPage({ onNavigate }) {
   const [timeRange, setTimeRange] = useState('today');
   const [staffFilter, setStaffFilter] = useState('ALL');
   const [exportingId, setExportingId] = useState('');
+  const [exportingJson, setExportingJson] = useState(false);
 
   const isLoading =
     customersQuery.loading &&
@@ -147,6 +157,30 @@ export function OwnerDashboardPage({ onNavigate }) {
       showToast({ message: `تعذّر تصدير «${label}».`, type: 'error' });
     } finally {
       setExportingId('');
+    }
+  };
+
+  const handleExportJsonBackup = async () => {
+    if (!isOwner || exportingJson) return;
+    setExportingJson(true);
+    try {
+      const res = await exportJsonBackup({
+        storeName,
+        customers: customersQuery.items,
+        transactions: txQuery.items,
+        invoices: invoicesQuery.items,
+        expenses: expensesQuery.items,
+        shiftClosings: shiftsQuery.items,
+      });
+      await triggerLightHaptic();
+      showToast({
+        message: `تم تصدير النسخة الاحتياطية (${res.totalRecords} سجل) بنجاح.`,
+        type: 'success',
+      });
+    } catch {
+      showToast({ message: 'تعذّر تصدير النسخة الاحتياطية (JSON).', type: 'error' });
+    } finally {
+      setExportingJson(false);
     }
   };
 
@@ -264,6 +298,20 @@ export function OwnerDashboardPage({ onNavigate }) {
             </button>
           ))}
         </div>
+
+        {isOwner && (
+          <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800">
+            <button
+              type="button"
+              disabled={exportingJson || isLoading}
+              onClick={handleExportJsonBackup}
+              className="w-full min-h-[48px] px-4 rounded-xl bg-slate-900 dark:bg-emerald-950/70 hover:bg-slate-800 dark:hover:bg-emerald-900/70 disabled:opacity-60 text-white dark:text-emerald-200 border border-slate-800 dark:border-emerald-800/70 text-xs font-extrabold inline-flex items-center justify-center gap-2 transition"
+            >
+              <Database className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{exportingJson ? 'جاري تجهيز النسخة...' : 'تصدير نسخة احتياطية (JSON)'}</span>
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Live Chronological Activity Feed */}

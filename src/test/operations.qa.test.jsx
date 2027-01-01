@@ -294,6 +294,12 @@ describe('Ticket 3 Strict QA Verification', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد إغلاق المناوبة' }));
 
+    // Must open Confirmation Modal before writing to Firestore
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(mockAddDoc).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'تأكيد' }));
+
     await waitFor(() => {
       expect(mockAddDoc).toHaveBeenCalledWith(
         { __collection: COLLECTIONS.SHIFT_CLOSINGS },

@@ -133,7 +133,9 @@ export function AppShell({ profileOverride = null }) {
       <main className="flex-1 w-full max-w-lg mx-auto px-4 pt-4 pb-nav-safe">
         {isOwner ? (
           <>
-            {activeTab === 'dashboard' && <OwnerDashboardPage onNavigate={handleNavigate} />}
+            {activeTab === 'dashboard' && (
+              <OwnerDashboardPage onNavigate={handleNavigate} profileOverride={profile} />
+            )}
             {activeTab === 'credits' && <CreditLedgerPage profileOverride={profile} />}
             {activeTab === 'suppliers' && <SuppliersPage profileOverride={profile} />}
             {activeTab === 'cash' && <ShiftClosingPage profileOverride={profile} />}

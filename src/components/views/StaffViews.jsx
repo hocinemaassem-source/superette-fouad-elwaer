@@ -30,6 +30,7 @@ import { useToast } from '../ui/ToastContext';
 import { CardSkeleton } from '../ui/LoadingSkeleton';
 import { EmptyState } from '../ui/EmptyState';
 import { ErrorBanner } from '../ui/ErrorBanner';
+import { ConfirmModal } from '../ui/ConfirmModal';
 import { MoneyAmount, PhoneNumber } from '../ui/LtrValue';
 import { AddCustomerModal } from '../../features/credits/AddCustomerModal';
 import { recordCreditTransaction } from '../../features/credits/creditService';
@@ -768,21 +769,27 @@ export function StaffShiftCloseView() {
   const { isSubmitting, runWithLock } = useSubmitLock();
   const [cashCounted, setCashCounted] = useState('');
   const [note, setNote] = useState('');
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const handleCloseShift = async (e) => {
+  const handleCloseShift = (e) => {
     e.preventDefault();
+    if (!isFirebaseConfigured || !db) {
+      showToast({ message: 'اتصال Firebase غير مهيأ بعد.', type: 'error' });
+      return;
+    }
+
+    const numericCash = Number(cashCounted);
+    if (cashCounted === '' || !Number.isFinite(numericCash) || numericCash < 0) {
+      showToast({ message: 'يرجى إدخال المبلغ الموجود في الصندوق بشكل صحيح.', type: 'error' });
+      return;
+    }
+
+    setConfirmOpen(true);
+  };
+
+  const handleConfirmClose = async () => {
+    const numericCash = Number(cashCounted);
     await runWithLock(async () => {
-      if (!isFirebaseConfigured || !db) {
-        showToast({ message: 'اتصال Firebase غير مهيأ بعد.', type: 'error' });
-        return;
-      }
-
-      const numericCash = Number(cashCounted);
-      if (!Number.isFinite(numericCash) || numericCash < 0) {
-        showToast({ message: 'يرجى إدخال المبلغ الموجود في الصندوق بشكل صحيح.', type: 'error' });
-        return;
-      }
-
       try {
         await addDoc(collection(db, COLLECTIONS.SHIFT_CLOSINGS), {
           cashCounted: numericCash,
@@ -794,73 +801,89 @@ export function StaffShiftCloseView() {
         await triggerLightHaptic();
         setCashCounted('');
         setNote('');
+        setConfirmOpen(false);
         showToast({ message: 'تم إغلاق المناوبة وإرسال التقرير للمالك.', type: 'success' });
       } catch {
+        setConfirmOpen(false);
         showToast({ message: 'تعذّر تسجيل إغلاق المناوبة.', type: 'error' });
       }
     });
   };
 
   return (
-    <form
-      onSubmit={handleCloseShift}
-      className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 space-y-4"
-    >
-      <div>
-        <h2 className="text-base font-extrabold text-slate-900 dark:text-slate-50">
-          إغلاق المناوبة اليومية
-        </h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-          أدخل المبلغ الفعلي الموجود في الصندوق عند نهاية المناوبة. لا يمكن تعديله بعد الحفظ.
-        </p>
-      </div>
-
-      <div>
-        <label
-          htmlFor="shift-cash-input"
-          className="block text-sm font-bold text-slate-700 dark:text-slate-200 mb-1.5"
-        >
-          الرصيد النقدي في الصندوق ({APP_CONFIG.CURRENCY})
-        </label>
-        <input
-          id="shift-cash-input"
-          type="number"
-          inputMode="decimal"
-          min="0"
-          step="any"
-          dir="ltr"
-          value={cashCounted}
-          onChange={(e) => setCashCounted(e.target.value)}
-          placeholder="0"
-          className="w-full min-h-[48px] px-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-left font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
-        />
-      </div>
-
-      <div>
-        <label
-          htmlFor="shift-note-input"
-          className="block text-sm font-bold text-slate-700 dark:text-slate-200 mb-1.5"
-        >
-          ملاحظات نهاية المناوبة
-        </label>
-        <textarea
-          id="shift-note-input"
-          rows={3}
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          maxLength={300}
-          placeholder="أي ملاحظات حول الصندوق أو الفكة..."
-          className="w-full p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-        />
-      </div>
-
-      <button
-        type="submit"
-        disabled={isSubmitting}
-        className="w-full min-h-[52px] rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-extrabold text-base transition"
+    <>
+      <form
+        onSubmit={handleCloseShift}
+        className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 space-y-4"
       >
-        {isSubmitting ? 'جاري الحفظ...' : 'تأكيد إغلاق المناوبة'}
-      </button>
-    </form>
+        <div>
+          <h2 className="text-base font-extrabold text-slate-900 dark:text-slate-50">
+            إغلاق المناوبة اليومية
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            أدخل المبلغ الفعلي الموجود في الصندوق عند نهاية المناوبة. لا يمكن تعديله بعد الحفظ.
+          </p>
+        </div>
+
+        <div>
+          <label
+            htmlFor="shift-cash-input"
+            className="block text-sm font-bold text-slate-700 dark:text-slate-200 mb-1.5"
+          >
+            الرصيد النقدي في الصندوق ({APP_CONFIG.CURRENCY})
+          </label>
+          <input
+            id="shift-cash-input"
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="any"
+            dir="ltr"
+            value={cashCounted}
+            onChange={(e) => setCashCounted(e.target.value)}
+            placeholder="0"
+            className="w-full min-h-[48px] px-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-left font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="shift-note-input"
+            className="block text-sm font-bold text-slate-700 dark:text-slate-200 mb-1.5"
+          >
+            ملاحظات نهاية المناوبة
+          </label>
+          <textarea
+            id="shift-note-input"
+            rows={3}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={300}
+            placeholder="أي ملاحظات حول الصندوق أو الفكة..."
+            className="w-full p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="w-full min-h-[52px] rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-extrabold text-base transition"
+        >
+          {isSubmitting ? 'جاري الحفظ...' : 'تأكيد إغلاق المناوبة'}
+        </button>
+      </form>
+
+      <ConfirmModal
+        open={confirmOpen}
+        title="تأكيد إغلاق المناوبة"
+        message={`هل أنت متأكد من إغلاق المناوبة بمبلغ ${cashCounted || 0} ${APP_CONFIG.CURRENCY}؟ لا يمكن التعديل بعد الحفظ.`}
+        confirmLabel="تأكيد"
+        cancelLabel="إلغاء"
+        variant="warning"
+        isSubmitting={isSubmitting}
+        onConfirm={handleConfirmClose}
+        onCancel={() => setConfirmOpen(false)}
+      />
+    </>
   );
 }

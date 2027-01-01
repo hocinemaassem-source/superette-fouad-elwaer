@@ -11,6 +11,7 @@ import { CardSkeleton, StatSkeleton } from '../../components/ui/LoadingSkeleton'
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
 import { MoneyAmount, OperationDateTime } from '../../components/ui/LtrValue';
+import { ConfirmModal } from '../../components/ui/ConfirmModal';
 import { sumTodaysPayments } from '../credits/creditUtils';
 import { createShiftClosing } from './operationsService';
 import {
@@ -47,6 +48,7 @@ export function ShiftClosingPage({ profileOverride = null }) {
   const [cashInDrawer, setCashInDrawer] = useState('');
   const [note, setNote] = useState('');
   const [formError, setFormError] = useState('');
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const todaysCreditPayments = useMemo(
     () => sumTodaysPayments(txQuery.items),
@@ -78,15 +80,19 @@ export function ShiftClosingPage({ profileOverride = null }) {
     return closingsQuery.items.filter((row) => row.createdBy === profile?.uid);
   }, [closingsQuery.items, isStaff, profile?.uid]);
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = (e) => {
     e.preventDefault();
+    setFormError('');
+    if (cashInDrawer === '' || Number(cashInDrawer) < 0) {
+      setFormError('يرجى إدخال المبلغ النقدي الموجود في الصندوق.');
+      return;
+    }
+    setConfirmOpen(true);
+  };
+
+  const handleConfirmCloseShift = async () => {
     await runWithLock(async () => {
       setFormError('');
-      if (cashInDrawer === '' || Number(cashInDrawer) < 0) {
-        setFormError('يرجى إدخال المبلغ النقدي الموجود في الصندوق.');
-        return;
-      }
-
       try {
         await createShiftClosing({
           cashInDrawer,
@@ -100,6 +106,7 @@ export function ShiftClosingPage({ profileOverride = null }) {
         await triggerLightHaptic();
         setCashInDrawer('');
         setNote('');
+        setConfirmOpen(false);
         showToast({
           message: 'تم إغلاق المناوبة وإرسال التقرير للمالك.',
           type: 'success',
@@ -107,6 +114,7 @@ export function ShiftClosingPage({ profileOverride = null }) {
       } catch (err) {
         const msg = err.message || 'تعذّر تسجيل إغلاق المناوبة.';
         setFormError(msg);
+        setConfirmOpen(false);
         showToast({ message: msg, type: 'error' });
       }
     });
@@ -292,6 +300,18 @@ export function ShiftClosingPage({ profileOverride = null }) {
           </ul>
         )}
       </section>
+
+      <ConfirmModal
+        open={confirmOpen}
+        title="تأكيد إغلاق المناوبة"
+        message={`هل أنت متأكد من إغلاق المناوبة بمبلغ ${cashInDrawer || 0} ${APP_CONFIG.CURRENCY} في الدرج؟ لا يمكن تعديل التقرير أو حذفه بعد الحفظ.`}
+        confirmLabel="تأكيد"
+        cancelLabel="إلغاء"
+        variant="warning"
+        isSubmitting={isSubmitting}
+        onConfirm={handleConfirmCloseShift}
+        onCancel={() => setConfirmOpen(false)}
+      />
     </div>
   );
 }
