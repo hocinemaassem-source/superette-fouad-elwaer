@@ -161,6 +161,18 @@ describe('Ticket 4 Strict QA & APK Readiness Audit', () => {
     expect(screen.queryByLabelText('OneSignal App ID')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('OneSignal REST API Key')).not.toBeInTheDocument();
     expect(screen.getByLabelText('حالة إشعارات الدفع OneSignal')).toBeInTheDocument();
+    expect(screen.getByText('غير مفعّلة')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'تفعيل الإشعارات' })).toBeInTheDocument();
+
+    // Technical diagnostic fields are hidden inside collapsed-by-default toggle
+    const advToggle = screen.getByRole('button', { name: 'تشخيص متقدم (للمطور)' });
+    expect(advToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('إضافة النظام (Native Plugin):')).not.toBeInTheDocument();
+    expect(screen.queryByText('سجل OneSignal (Logs)')).not.toBeInTheDocument();
+
+    // Expanding toggle reveals all developer diagnostic fields and log viewer
+    fireEvent.click(advToggle);
+    expect(advToggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('إضافة النظام (Native Plugin):').parentElement).toHaveTextContent(
       'غير موجود'
     );
@@ -174,7 +186,6 @@ describe('Ticket 4 Strict QA & APK Readiness Audit', () => {
     expect(screen.getByText('التوكن الأصلي (Native Token):')).toBeInTheDocument();
     expect(screen.getByText('سجل OneSignal (Logs)')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'تحديث سجل OneSignal' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'تفعيل الإشعارات' })).toBeInTheDocument();
 
     // Save Telegram settings -> writes to settings/integrations without OneSignal keys
     fireEvent.change(screen.getByLabelText('Telegram Bot Token'), {
@@ -231,6 +242,8 @@ describe('Ticket 4 Strict QA & APK Readiness Audit', () => {
     expect(workflow).toContain("java-version: '17'");
     expect(workflow).toContain("distribution: 'temurin'");
     expect(workflow).toContain('sha256sum');
+    expect(workflow).toContain("env.TELEGRAM_BOT_TOKEN != '' && env.TELEGRAM_CHAT_ID != ''");
+    expect(workflow).toContain('https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument');
 
     const manifest = fs.readFileSync(
       path.join(root, 'android/app/src/main/AndroidManifest.xml'),

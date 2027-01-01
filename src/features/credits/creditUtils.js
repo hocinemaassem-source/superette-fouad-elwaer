@@ -94,6 +94,42 @@ export function computeNextBalance(currentBalance, type, amount) {
 }
 
 /**
+ * Returns the signed balance delta of a credit transaction (+ for DEBT, - for PAYMENT).
+ */
+export function computeSignedTxAmount(type, amount) {
+  const delta = roundCurrency(amount);
+  if (type === CREDIT_TX_TYPES.PAYMENT || type === 'payment') {
+    return -delta;
+  }
+  return delta;
+}
+
+/**
+ * Recomputes a customer's balance atomically when an existing transaction is edited.
+ */
+export function recomputeBalanceAfterTxEdit(
+  currentBalance,
+  oldType,
+  oldAmount,
+  newType,
+  newAmount
+) {
+  const current = roundCurrency(currentBalance);
+  const oldDelta = computeSignedTxAmount(oldType, oldAmount);
+  const newDelta = computeSignedTxAmount(newType, newAmount);
+  return roundCurrency(current - oldDelta + newDelta);
+}
+
+/**
+ * Recomputes a customer's balance atomically when an existing transaction is deleted.
+ */
+export function recomputeBalanceAfterTxDelete(currentBalance, oldType, oldAmount) {
+  const current = roundCurrency(currentBalance);
+  const oldDelta = computeSignedTxAmount(oldType, oldAmount);
+  return roundCurrency(current - oldDelta);
+}
+
+/**
  * Returns credit limit severity status and percentage.
  * - >= 100% => 'exceeded' (Red)
  * - >= 80%  => 'warning' (Amber)

@@ -13,6 +13,8 @@ import { ErrorBanner } from '../../components/ui/ErrorBanner';
 import { MoneyAmount, OperationDateTime } from '../../components/ui/LtrValue';
 import { SearchDateFilterBar } from '../../components/ui/SearchDateFilterBar';
 import { StaffAttributionBadge } from '../../components/ui/StaffAttributionBadge';
+import { ConfirmModal } from '../../components/ui/ConfirmModal';
+import { OwnerRecordActions } from '../../components/ui/OwnerRecordActions';
 import { getRecordAuthorName, matchesDateRange } from '../../utils/listFilters';
 import {
   captureNativeReceiptPhoto,
@@ -20,7 +22,12 @@ import {
   estimateDataUrlBytes,
   isNativeCameraAvailable,
 } from '../../services/imageCompressor';
-import { createSupplierInvoice, fetchReceiptImage } from './operationsService';
+import {
+  createSupplierInvoice,
+  deleteSupplierInvoice,
+  fetchReceiptImage,
+  updateSupplierInvoice,
+} from './operationsService';
 import {
   computeRemainingDebt,
   sumRemainingSupplierDebt,
@@ -59,6 +66,84 @@ export function SuppliersPage({ profileOverride = null }) {
     src: '',
     title: '',
   });
+
+  // Owner-only edit & delete state
+  const [editingInvoice, setEditingInvoice] = useState(null);
+  const [editSupplierName, setEditSupplierName] = useState('');
+  const [editTotalAmount, setEditTotalAmount] = useState('');
+  const [editPaidAmount, setEditPaidAmount] = useState('');
+  const [editNote, setEditNote] = useState('');
+  const [editError, setEditError] = useState('');
+  const [deletingInvoice, setDeletingInvoice] = useState(null);
+  const { isSubmitting: isMutatingOwner, runWithLock: runOwnerLock } = useSubmitLock();
+
+  const handleOpenEditInvoice = (inv) => {
+    if (!isOwner) return;
+    const total =
+      typeof inv.totalAmount === 'number' ? inv.totalAmount : Number(inv.amount) || 0;
+    const paid =
+      typeof inv.paidAmount === 'number'
+        ? inv.paidAmount
+        : inv.paid
+          ? total
+          : 0;
+    setEditingInvoice(inv);
+    setEditSupplierName(inv.supplierName || '');
+    setEditTotalAmount(String(total));
+    setEditPaidAmount(String(paid));
+    setEditNote(inv.note || '');
+    setEditError('');
+  };
+
+  const handleSaveEditInvoice = async (e) => {
+    e.preventDefault();
+    if (!editingInvoice?.id || !isOwner) return;
+    await runOwnerLock(async () => {
+      setEditError('');
+      try {
+        await updateSupplierInvoice({
+          invoiceId: editingInvoice.id,
+          supplierName: editSupplierName,
+          totalAmount: editTotalAmount,
+          paidAmount: editPaidAmount === '' ? 0 : editPaidAmount,
+          note: editNote,
+          profile,
+        });
+        await triggerLightHaptic();
+        showToast({
+          message: 'تم تعديل فاتورة المورد وإعادة حساب الدين المتبقي بنجاح.',
+          type: 'success',
+        });
+        setEditingInvoice(null);
+      } catch (err) {
+        const msg = err.message || 'تعذّر تعديل الفاتورة.';
+        setEditError(msg);
+        showToast({ message: msg, type: 'error' });
+      }
+    });
+  };
+
+  const handleConfirmDeleteInvoice = async () => {
+    if (!deletingInvoice?.id || !isOwner) return;
+    await runOwnerLock(async () => {
+      try {
+        await deleteSupplierInvoice({ invoiceId: deletingInvoice.id, profile });
+        await triggerLightHaptic();
+        showToast({
+          message: 'تم حذف فاتورة المورد وتحديث إجمالي ديون الموردين.',
+          type: 'success',
+        });
+        setDeletingInvoice(null);
+      } catch (err) {
+        showToast({ message: err.message || 'تعذّر حذف الفاتورة.', type: 'error' });
+      }
+    });
+  };
+
+  const editPreviewRemaining = computeRemainingDebt(
+    editTotalAmount,
+    editPaidAmount === '' ? 0 : editPaidAmount
+  );
 
   const todaysIncoming = useMemo(
     () => sumTodaysIncomingGoods(invoicesQuery.items),
@@ -526,11 +611,178 @@ export function SuppliersPage({ profileOverride = null }) {
                     <span>عرض صورة البون</span>
                   </button>
                 )}
+
+                {isOwner && (
+                  <OwnerRecordActions
+                    isOwner={isOwner}
+                    itemLabel={`فاتورة ${inv.supplierName || 'المورد'}`}
+                    onEdit={() => handleOpenEditInvoice(inv)}
+                    onDelete={() => setDeletingInvoice(inv)}
+                    className="pt-2 border-t border-slate-100 dark:border-slate-800 justify-end"
+                  />
+                )}
               </li>
             );
           })}
         </ul>
       )}
+
+      {/* Owner-Only Edit Supplier Invoice Modal */}
+      {isOwner && editingInvoice && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-supplier-invoice-title"
+        >
+          <div className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 pb-safe max-h-[92vh] overflow-y-auto space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3
+                id="edit-supplier-invoice-title"
+                className="text-base font-extrabold text-slate-900 dark:text-slate-50"
+              >
+                تعديل فاتورة المورد
+              </h3>
+              <button
+                type="button"
+                disabled={isMutatingOwner}
+                onClick={() => setEditingInvoice(null)}
+                aria-label="إغلاق نافذة التعديل"
+                className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {editError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-xs font-bold text-rose-800 dark:text-rose-200"
+              >
+                {editError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveEditInvoice} className="space-y-3" noValidate>
+              <div>
+                <label
+                  htmlFor="edit-supplier-name"
+                  className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  اسم المورد *
+                </label>
+                <input
+                  id="edit-supplier-name"
+                  type="text"
+                  value={editSupplierName}
+                  onChange={(e) => setEditSupplierName(e.target.value)}
+                  maxLength={120}
+                  className="w-full min-h-[48px] px-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="edit-supplier-total"
+                    className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+                  >
+                    الإجمالي ({APP_CONFIG.CURRENCY}) *
+                  </label>
+                  <input
+                    id="edit-supplier-total"
+                    type="number"
+                    inputMode="decimal"
+                    dir="ltr"
+                    min="1"
+                    step="any"
+                    value={editTotalAmount}
+                    onChange={(e) => setEditTotalAmount(e.target.value)}
+                    className="w-full min-h-[48px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-left font-bold"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="edit-supplier-paid"
+                    className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+                  >
+                    المدفوع ({APP_CONFIG.CURRENCY})
+                  </label>
+                  <input
+                    id="edit-supplier-paid"
+                    type="number"
+                    inputMode="decimal"
+                    dir="ltr"
+                    min="0"
+                    step="any"
+                    value={editPaidAmount}
+                    onChange={(e) => setEditPaidAmount(e.target.value)}
+                    className="w-full min-h-[48px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-left font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 px-3.5 py-2.5 flex items-center justify-between text-xs">
+                <span className="font-bold text-amber-900 dark:text-amber-200">
+                  المتبقي بعد التعديل:
+                </span>
+                <MoneyAmount
+                  amount={editPreviewRemaining}
+                  className="text-sm text-amber-800 dark:text-amber-300"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="edit-supplier-note"
+                  className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  ملاحظات
+                </label>
+                <input
+                  id="edit-supplier-note"
+                  type="text"
+                  value={editNote}
+                  onChange={(e) => setEditNote(e.target.value)}
+                  maxLength={300}
+                  className="w-full min-h-[48px] px-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={isMutatingOwner}
+                  onClick={() => setEditingInvoice(null)}
+                  className="min-h-[48px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold text-sm"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={isMutatingOwner}
+                  className="min-h-[48px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-extrabold text-sm"
+                >
+                  {isMutatingOwner ? 'جاري الحفظ...' : 'حفظ التعديلات'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Owner-Only Delete Supplier Invoice Confirm Modal */}
+      <ConfirmModal
+        open={Boolean(deletingInvoice)}
+        title="تأكيد حذف فاتورة المورد"
+        message={`هل أنت متأكد من حذف فاتورة المورد «${deletingInvoice?.supplierName || ''}»؟ سيتم إعادة حساب إجمالي ديون الموردين تلقائياً وحذف صورة البون إن وجدت.`}
+        confirmLabel="حذف"
+        cancelLabel="إلغاء"
+        variant="danger"
+        isSubmitting={isMutatingOwner}
+        onConfirm={handleConfirmDeleteInvoice}
+        onCancel={() => setDeletingInvoice(null)}
+      />
 
       {/* Lazy Receipt Image Modal */}
       {viewingReceipt.open && (

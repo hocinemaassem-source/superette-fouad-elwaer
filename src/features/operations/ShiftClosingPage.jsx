@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Calculator, Lock } from 'lucide-react';
+import { Calculator, Lock, X } from 'lucide-react';
 import { APP_CONFIG, COLLECTIONS, ROLES } from '../../config/appConfig';
 import { useAuth } from '../../context/AuthContext';
 import { useBranding } from '../../context/BrandingContext';
@@ -12,8 +12,13 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
 import { MoneyAmount, OperationDateTime } from '../../components/ui/LtrValue';
 import { ConfirmModal } from '../../components/ui/ConfirmModal';
+import { OwnerRecordActions } from '../../components/ui/OwnerRecordActions';
 import { sumTodaysPayments } from '../credits/creditUtils';
-import { createShiftClosing } from './operationsService';
+import {
+  createShiftClosing,
+  deleteShiftClosing,
+  updateShiftClosing,
+} from './operationsService';
 import {
   computeShiftNetSummary,
   sumTodaysExpenses,
@@ -23,10 +28,12 @@ import {
 export function ShiftClosingPage({ profileOverride = null }) {
   const { profile: authProfile } = useAuth();
   const profile = profileOverride || authProfile;
+  const isOwner = profile?.role === ROLES.OWNER;
   const isStaff = profile?.role === ROLES.STAFF;
   const { storeName } = useBranding();
   const { showToast } = useToast();
   const { isSubmitting, runWithLock } = useSubmitLock();
+  const { isSubmitting: isMutatingOwner, runWithLock: runOwnerLock } = useSubmitLock();
 
   const txQuery = useFirestoreCollection(COLLECTIONS.CREDIT_TRANSACTIONS, {
     maxItems: 150,
@@ -49,6 +56,13 @@ export function ShiftClosingPage({ profileOverride = null }) {
   const [note, setNote] = useState('');
   const [formError, setFormError] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
+
+  // Owner-only edit & delete state
+  const [editingShift, setEditingShift] = useState(null);
+  const [editCash, setEditCash] = useState('');
+  const [editNote, setEditNote] = useState('');
+  const [editError, setEditError] = useState('');
+  const [deletingShift, setDeletingShift] = useState(null);
 
   const todaysCreditPayments = useMemo(
     () => sumTodaysPayments(txQuery.items),
@@ -116,6 +130,58 @@ export function ShiftClosingPage({ profileOverride = null }) {
         setFormError(msg);
         setConfirmOpen(false);
         showToast({ message: msg, type: 'error' });
+      }
+    });
+  };
+
+  const handleOpenEditShift = (row) => {
+    if (!isOwner) return;
+    const cash =
+      typeof row.cashInDrawer === 'number'
+        ? row.cashInDrawer
+        : Number(row.cashCounted) || 0;
+    setEditingShift(row);
+    setEditCash(String(cash));
+    setEditNote(row.note || '');
+    setEditError('');
+  };
+
+  const handleSaveEditShift = async (e) => {
+    e.preventDefault();
+    if (!editingShift?.id || !isOwner) return;
+    await runOwnerLock(async () => {
+      setEditError('');
+      try {
+        await updateShiftClosing({
+          shiftId: editingShift.id,
+          cashInDrawer: editCash,
+          note: editNote,
+          profile,
+        });
+        await triggerLightHaptic();
+        showToast({
+          message: 'تم تعديل سجل إغلاق المناوبة وإعادة حساب الصافي بنجاح.',
+          type: 'success',
+        });
+        setEditingShift(null);
+      } catch (err) {
+        const msg = err.message || 'تعذّر تعديل سجل الصندوق.';
+        setEditError(msg);
+        showToast({ message: msg, type: 'error' });
+      }
+    });
+  };
+
+  const handleConfirmDeleteShift = async () => {
+    if (!deletingShift?.id || !isOwner) return;
+    await runOwnerLock(async () => {
+      try {
+        await deleteShiftClosing({ shiftId: deletingShift.id, profile });
+        await triggerLightHaptic();
+        showToast({ message: 'تم حذف سجل إغلاق المناوبة بنجاح.', type: 'success' });
+        setDeletingShift(null);
+      } catch (err) {
+        showToast({ message: err.message || 'تعذّر حذف سجل الصندوق.', type: 'error' });
       }
     });
   };
@@ -294,6 +360,16 @@ export function ShiftClosingPage({ profileOverride = null }) {
                   {row.note && (
                     <p className="text-xs text-slate-400 dark:text-slate-500">{row.note}</p>
                   )}
+
+                  {isOwner && (
+                    <OwnerRecordActions
+                      isOwner={isOwner}
+                      itemLabel="إغلاق المناوبة"
+                      onEdit={() => handleOpenEditShift(row)}
+                      onDelete={() => setDeletingShift(row)}
+                      className="pt-2 mt-1 border-t border-slate-100 dark:border-slate-800 justify-end"
+                    />
+                  )}
                 </li>
               );
             })}
@@ -304,13 +380,126 @@ export function ShiftClosingPage({ profileOverride = null }) {
       <ConfirmModal
         open={confirmOpen}
         title="تأكيد إغلاق المناوبة"
-        message={`هل أنت متأكد من إغلاق المناوبة بمبلغ ${cashInDrawer || 0} ${APP_CONFIG.CURRENCY} في الدرج؟ لا يمكن تعديل التقرير أو حذفه بعد الحفظ.`}
+        message={`هل أنت متأكد من إغلاق المناوبة بمبلغ ${cashInDrawer || 0} ${APP_CONFIG.CURRENCY} في الدرج؟ ${
+          isOwner
+            ? 'يمكنك تعديل أو حذف السجل لاحقاً بصلاحية المالك.'
+            : 'لا يمكن تعديل التقرير أو حذفه بعد الحفظ.'
+        }`}
         confirmLabel="تأكيد"
         cancelLabel="إلغاء"
         variant="warning"
         isSubmitting={isSubmitting}
         onConfirm={handleConfirmCloseShift}
         onCancel={() => setConfirmOpen(false)}
+      />
+
+      {/* Owner-Only Edit Shift Closing Modal */}
+      {isOwner && editingShift && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-shift-title"
+        >
+          <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 pb-safe space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3
+                id="edit-shift-title"
+                className="text-base font-extrabold text-slate-900 dark:text-slate-50"
+              >
+                تعديل إغلاق المناوبة
+              </h3>
+              <button
+                type="button"
+                disabled={isMutatingOwner}
+                onClick={() => setEditingShift(null)}
+                aria-label="إغلاق نافذة التعديل"
+                className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {editError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-xs font-bold text-rose-800 dark:text-rose-200"
+              >
+                {editError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveEditShift} className="space-y-3" noValidate>
+              <div>
+                <label
+                  htmlFor="edit-shift-cash"
+                  className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  النقد المعدود في الدرج ({APP_CONFIG.CURRENCY}) *
+                </label>
+                <input
+                  id="edit-shift-cash"
+                  type="number"
+                  inputMode="decimal"
+                  dir="ltr"
+                  min="0"
+                  step="any"
+                  value={editCash}
+                  onChange={(e) => setEditCash(e.target.value)}
+                  className="w-full min-h-[48px] px-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-left font-bold"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="edit-shift-note"
+                  className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  ملاحظات المناوبة
+                </label>
+                <input
+                  id="edit-shift-note"
+                  type="text"
+                  value={editNote}
+                  onChange={(e) => setEditNote(e.target.value)}
+                  maxLength={300}
+                  className="w-full min-h-[48px] px-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={isMutatingOwner}
+                  onClick={() => setEditingShift(null)}
+                  className="min-h-[48px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold text-sm"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={isMutatingOwner}
+                  className="min-h-[48px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-extrabold text-sm"
+                >
+                  {isMutatingOwner ? 'جاري الحفظ...' : 'حفظ التعديلات'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Owner-Only Delete Shift Closing Confirm Modal */}
+      <ConfirmModal
+        open={Boolean(deletingShift)}
+        title="تأكيد حذف إغلاق المناوبة"
+        message={`هل أنت متأكد من حذف سجل إغلاق المناوبة (${deletingShift?.createdByName || 'إغلاق مناوبة'})؟ لا يمكن التراجع عن هذا الإجراء.`}
+        confirmLabel="حذف"
+        cancelLabel="إلغاء"
+        variant="danger"
+        isSubmitting={isMutatingOwner}
+        onConfirm={handleConfirmDeleteShift}
+        onCancel={() => setDeletingShift(null)}
       />
     </div>
   );

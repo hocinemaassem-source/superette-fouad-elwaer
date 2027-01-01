@@ -26,8 +26,14 @@ import { ErrorBanner } from '../../components/ui/ErrorBanner';
 import { MoneyAmount, PhoneNumber } from '../../components/ui/LtrValue';
 import { SearchDateFilterBar } from '../../components/ui/SearchDateFilterBar';
 import { StaffAttributionBadge } from '../../components/ui/StaffAttributionBadge';
+import { ConfirmModal } from '../../components/ui/ConfirmModal';
+import { OwnerRecordActions } from '../../components/ui/OwnerRecordActions';
+import { useToast } from '../../components/ui/ToastContext';
+import { useSubmitLock } from '../../hooks/useSubmitLock';
+import { triggerLightHaptic } from '../../services/nativeBridge';
 import { getRecordAuthorName, matchesDateRange } from '../../utils/listFilters';
 import { syncOwnerDueDateReminders } from '../../services/localNotifications';
+import { deleteCustomer } from './creditService';
 import {
   buildWhatsAppReminderUrl,
   getCreditLimitStatus,
@@ -53,6 +59,8 @@ export function CreditLedgerPage({ profileOverride = null }) {
   const isOwner = profile?.role === ROLES.OWNER;
 
   const { storeName } = useBranding();
+  const { showToast } = useToast();
+  const { isSubmitting: isDeletingCustomer, runWithLock: runDeleteLock } = useSubmitLock();
 
   const customersQuery = useFirestoreCollection(COLLECTIONS.CUSTOMERS, {
     maxItems: 200,
@@ -73,12 +81,39 @@ export function CreditLedgerPage({ profileOverride = null }) {
   const [dateFilter, setDateFilter] = useState('all');
 
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [editingCustomer, setEditingCustomer] = useState(null);
+  const [deletingCustomer, setDeletingCustomer] = useState(null);
   const [txModalState, setTxModalState] = useState({
     open: false,
     customer: null,
     type: CREDIT_TX_TYPES.DEBT,
   });
   const [historyCustomer, setHistoryCustomer] = useState(null);
+
+  const liveHistoryCustomer = useMemo(() => {
+    if (!historyCustomer) return null;
+    return customersQuery.items.find((c) => c.id === historyCustomer.id) || historyCustomer;
+  }, [customersQuery.items, historyCustomer]);
+
+  const handleConfirmDeleteCustomer = async () => {
+    if (!deletingCustomer?.id || !isOwner) return;
+    await runDeleteLock(async () => {
+      try {
+        await deleteCustomer({ customerId: deletingCustomer.id, profile });
+        await triggerLightHaptic();
+        if (historyCustomer?.id === deletingCustomer.id) {
+          setHistoryCustomer(null);
+        }
+        showToast({
+          message: `تم حذف حساب الزبون «${deletingCustomer.fullName || deletingCustomer.customerName || 'الزبون'}» وتحديث الإجماليات.`,
+          type: 'success',
+        });
+        setDeletingCustomer(null);
+      } catch (err) {
+        showToast({ message: err.message || 'تعذّر حذف حساب الزبون.', type: 'error' });
+      }
+    });
+  };
 
   // Listen to settings/credits (strictLimit)
   useEffect(() => {
@@ -453,6 +488,19 @@ export function CreditLedgerPage({ profileOverride = null }) {
                     <span>السجل</span>
                   </button>
                 </div>
+
+                {isOwner && (
+                  <OwnerRecordActions
+                    isOwner={isOwner}
+                    itemLabel={`الزبون ${customer.fullName || customer.customerName || ''}`}
+                    onEdit={() => {
+                      setEditingCustomer(customer);
+                      setAddModalOpen(true);
+                    }}
+                    onDelete={() => setDeletingCustomer(customer)}
+                    className="pt-2 border-t border-slate-100 dark:border-slate-800 justify-end"
+                  />
+                )}
               </li>
             );
           })}
@@ -462,9 +510,13 @@ export function CreditLedgerPage({ profileOverride = null }) {
       {/* Modals */}
       <AddCustomerModal
         open={addModalOpen}
-        onClose={() => setAddModalOpen(false)}
+        onClose={() => {
+          setAddModalOpen(false);
+          setEditingCustomer(null);
+        }}
         profile={profile}
         defaultCreditLimit={creditSettings.defaultCreditLimit}
+        customerToEdit={editingCustomer}
       />
 
       <TransactionModal
@@ -478,11 +530,23 @@ export function CreditLedgerPage({ profileOverride = null }) {
       />
 
       <CustomerTransactionsSheet
-        open={Boolean(historyCustomer)}
+        open={Boolean(liveHistoryCustomer)}
         onClose={() => setHistoryCustomer(null)}
-        customer={historyCustomer}
+        customer={liveHistoryCustomer}
         transactions={txQuery.items}
         profile={profile}
+      />
+
+      <ConfirmModal
+        open={Boolean(deletingCustomer)}
+        title="تأكيد حذف حساب الزبون"
+        message={`هل أنت متأكد من حذف الزبون «${deletingCustomer?.fullName || deletingCustomer?.customerName || ''}» وجميع عمليات الكريدي والتسديد المرتبطة به؟ لا يمكن التراجع عن هذا الإجراء.`}
+        confirmLabel="حذف"
+        cancelLabel="إلغاء"
+        variant="danger"
+        isSubmitting={isDeletingCustomer}
+        onConfirm={handleConfirmDeleteCustomer}
+        onCancel={() => setDeletingCustomer(null)}
       />
     </div>
   );

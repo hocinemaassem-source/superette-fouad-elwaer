@@ -1,14 +1,16 @@
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   getDoc,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../../firebase/config';
-import { APP_CONFIG, COLLECTIONS } from '../../config/appConfig';
+import { APP_CONFIG, COLLECTIONS, ROLES } from '../../config/appConfig';
 import { roundCurrency } from '../credits/creditUtils';
 import { notifyOperation } from '../../services/notifier';
 import { sendToGoogleSheetsBackup } from '../../services/sheetsBackup';
@@ -25,6 +27,12 @@ function ensureDb() {
     throw new Error('اتصال Firebase غير مهيأ. يرجى إعداد متغيرات البيئة.');
   }
   return db;
+}
+
+function assertOwner(profile) {
+  if (profile?.role !== ROLES.OWNER) {
+    throw new Error('هذا الإجراء متاح للمالك فقط.');
+  }
 }
 
 /**
@@ -272,4 +280,255 @@ export async function createShiftClosing({
   });
 
   return { id: docRef.id, summary };
+}
+
+/**
+ * Owner-only: atomically updates a supplier invoice and recalculates `remainingDebt`
+ * and `paid` inside a Firestore runTransaction so supplier totals stay 100% accurate.
+ */
+export async function updateSupplierInvoice({
+  invoiceId,
+  supplierName,
+  totalAmount,
+  paidAmount = 0,
+  note = '',
+  profile,
+}) {
+  const firestore = ensureDb();
+  assertOwner(profile);
+
+  if (!invoiceId) {
+    throw new Error('معرّف الفاتورة غير صالح.');
+  }
+
+  const cleanSupplier = String(supplierName || '').trim();
+  const total = roundCurrency(totalAmount);
+  const paid = roundCurrency(paidAmount || 0);
+
+  if (cleanSupplier.length < 2) {
+    throw new Error('يرجى إدخال اسم المورد (حرفين على الأقل).');
+  }
+  if (!Number.isFinite(total) || total <= 0) {
+    throw new Error('يرجى إدخال المبلغ الإجمالي للفاتورة بشكل صحيح.');
+  }
+  if (!Number.isFinite(paid) || paid < 0 || paid > total) {
+    throw new Error('المبلغ المدفوع يجب أن يكون بين 0 والمبلغ الإجمالي.');
+  }
+
+  const invoiceRef = doc(firestore, COLLECTIONS.SUPPLIER_INVOICES, invoiceId);
+  const remainingDebt = computeRemainingDebt(total, paid);
+
+  return await runTransaction(firestore, async (transaction) => {
+    const snap = await transaction.get(invoiceRef);
+    if (!snap.exists()) {
+      throw new Error('الفاتورة غير موجودة في قاعدة البيانات.');
+    }
+
+    transaction.update(invoiceRef, {
+      supplierName: cleanSupplier,
+      amount: total,
+      totalAmount: total,
+      paidAmount: paid,
+      remainingDebt,
+      paid: remainingDebt <= 0,
+      note: String(note || '').trim(),
+      updatedAt: serverTimestamp(),
+    });
+
+    return { invoiceId, remainingDebt };
+  });
+}
+
+/**
+ * Owner-only: atomically deletes a supplier invoice and its linked receipt image
+ * (if present) inside a Firestore runTransaction so supplier debt totals stay accurate.
+ */
+export async function deleteSupplierInvoice({ invoiceId, profile }) {
+  const firestore = ensureDb();
+  assertOwner(profile);
+
+  if (!invoiceId) {
+    throw new Error('معرّف الفاتورة غير صالح.');
+  }
+
+  const invoiceRef = doc(firestore, COLLECTIONS.SUPPLIER_INVOICES, invoiceId);
+  const receiptRef = doc(firestore, COLLECTIONS.RECEIPT_IMAGES, invoiceId);
+
+  return await runTransaction(firestore, async (transaction) => {
+    const invoiceSnap = await transaction.get(invoiceRef);
+    if (!invoiceSnap.exists()) {
+      throw new Error('الفاتورة غير موجودة في قاعدة البيانات.');
+    }
+
+    const receiptSnap = invoiceSnap.data()?.hasReceipt
+      ? await transaction.get(receiptRef)
+      : null;
+
+    transaction.delete(invoiceRef);
+    if (receiptSnap?.exists()) {
+      transaction.delete(receiptRef);
+    }
+
+    return { invoiceId };
+  });
+}
+
+/**
+ * Owner-only: updates an existing expense record (keeps attribution immutable).
+ */
+export async function updateExpense({
+  expenseId,
+  category,
+  amount,
+  note = '',
+  profile,
+}) {
+  const firestore = ensureDb();
+  assertOwner(profile);
+
+  if (!expenseId) {
+    throw new Error('معرّف المصروف غير صالح.');
+  }
+
+  const cleanCategory = EXPENSE_CATEGORIES.includes(category) ? category : 'متفرقات';
+  const numericAmount = roundCurrency(amount);
+
+  if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+    throw new Error('يرجى إدخال مبلغ المصروف بشكل صحيح.');
+  }
+
+  await updateDoc(doc(firestore, COLLECTIONS.EXPENSES, expenseId), {
+    title: cleanCategory,
+    category: cleanCategory,
+    amount: numericAmount,
+    note: String(note || '').trim(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+/**
+ * Owner-only: deletes an expense record.
+ */
+export async function deleteExpense({ expenseId, profile }) {
+  const firestore = ensureDb();
+  assertOwner(profile);
+
+  if (!expenseId) {
+    throw new Error('معرّف المصروف غير صالح.');
+  }
+
+  await deleteDoc(doc(firestore, COLLECTIONS.EXPENSES, expenseId));
+}
+
+/**
+ * Owner-only: updates a low-stock item record.
+ */
+export async function updateLowStockItem({
+  itemId,
+  itemName,
+  urgency = LOW_STOCK_URGENCIES.NORMAL,
+  note = '',
+  profile,
+}) {
+  const firestore = ensureDb();
+  assertOwner(profile);
+
+  if (!itemId) {
+    throw new Error('معرّف المنتج غير صالح.');
+  }
+
+  const cleanItem = String(itemName || '').trim();
+  const cleanUrgency =
+    urgency === LOW_STOCK_URGENCIES.URGENT
+      ? LOW_STOCK_URGENCIES.URGENT
+      : LOW_STOCK_URGENCIES.NORMAL;
+
+  if (cleanItem.length < 2) {
+    throw new Error('يرجى إدخال اسم المنتج الناقص.');
+  }
+
+  await updateDoc(doc(firestore, COLLECTIONS.LOW_STOCK, itemId), {
+    itemName: cleanItem,
+    urgency: cleanUrgency,
+    note: String(note || '').trim(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+/**
+ * Owner-only: deletes a low-stock item record.
+ */
+export async function deleteLowStockItem({ itemId, profile }) {
+  const firestore = ensureDb();
+  assertOwner(profile);
+
+  if (!itemId) {
+    throw new Error('معرّف المنتج غير صالح.');
+  }
+
+  await deleteDoc(doc(firestore, COLLECTIONS.LOW_STOCK, itemId));
+}
+
+/**
+ * Owner-only: atomically updates a shift closing record and recalculates `netShiftBalance`
+ * based on its recorded daily totals.
+ */
+export async function updateShiftClosing({
+  shiftId,
+  cashInDrawer,
+  note = '',
+  profile,
+}) {
+  const firestore = ensureDb();
+  assertOwner(profile);
+
+  if (!shiftId) {
+    throw new Error('معرّف إغلاق المناوبة غير صالح.');
+  }
+
+  const numericCash = roundCurrency(cashInDrawer);
+  if (!Number.isFinite(numericCash) || numericCash < 0) {
+    throw new Error('يرجى إدخال المبلغ النقدي في الصندوق بشكل صحيح.');
+  }
+
+  const shiftRef = doc(firestore, COLLECTIONS.SHIFT_CLOSINGS, shiftId);
+
+  return await runTransaction(firestore, async (transaction) => {
+    const snap = await transaction.get(shiftRef);
+    if (!snap.exists()) {
+      throw new Error('سجل إغلاق المناوبة غير موجود في قاعدة البيانات.');
+    }
+
+    const existing = snap.data();
+    const summary = computeShiftNetSummary({
+      cashInDrawer: numericCash,
+      todaysCreditPayments: existing.todaysCreditPayments || 0,
+      todaysSupplierPaid: existing.todaysSupplierPaid || 0,
+      todaysExpenses: existing.todaysExpenses || 0,
+    });
+
+    transaction.update(shiftRef, {
+      cashCounted: summary.cashInDrawer,
+      cashInDrawer: summary.cashInDrawer,
+      netShiftBalance: summary.netShiftBalance,
+      note: String(note || '').trim(),
+      updatedAt: serverTimestamp(),
+    });
+
+    return { id: shiftId, summary };
+  });
+}
+
+/**
+ * Owner-only: deletes a shift closing record.
+ */
+export async function deleteShiftClosing({ shiftId, profile }) {
+  const firestore = ensureDb();
+  assertOwner(profile);
+
+  if (!shiftId) {
+    throw new Error('معرّف إغلاق المناوبة غير صالح.');
+  }
+
+  await deleteDoc(doc(firestore, COLLECTIONS.SHIFT_CLOSINGS, shiftId));
 }

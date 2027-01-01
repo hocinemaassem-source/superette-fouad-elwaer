@@ -87,3 +87,32 @@ jobs:
           name: superette-fouad-elwaer-apk
           path: release-artifacts/
           retention-days: 30
+
+      - name: Send built APK to developer via Telegram (CI-only)
+        if: env.TELEGRAM_BOT_TOKEN != '' && env.TELEGRAM_CHAT_ID != ''
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ -z "${TELEGRAM_BOT_TOKEN}" ] || [ -z "${TELEGRAM_CHAT_ID}" ]; then
+            echo "Telegram secrets not set; skipping APK delivery."
+            exit 0
+          fi
+          SHORT_SHA="${GITHUB_SHA::7}"
+          COMMIT_MSG="$(git log -1 --pretty=%s)"
+          APK_PATH=""
+          if [ -f release-artifacts/superette-fouad-elwaer-release.apk ]; then
+            APK_PATH="release-artifacts/superette-fouad-elwaer-release.apk"
+          elif [ -f release-artifacts/superette-fouad-elwaer-debug.apk ]; then
+            APK_PATH="release-artifacts/superette-fouad-elwaer-debug.apk"
+          fi
+          if [ -z "${APK_PATH}" ]; then
+            echo "No APK found in release-artifacts; skipping Telegram delivery."
+            exit 0
+          fi
+          CAPTION="سوبيرات فؤاد الواعر"$'\n'"Commit: ${SHORT_SHA}"$'\n'"${COMMIT_MSG}"
+          curl --fail --silent --show-error -X POST \
+            -F "chat_id=${TELEGRAM_CHAT_ID}" \
+            -F "document=@${APK_PATH}" \
+            -F "caption=${CAPTION}" \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" > /dev/null

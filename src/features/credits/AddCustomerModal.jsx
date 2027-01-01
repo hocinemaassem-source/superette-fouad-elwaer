@@ -1,13 +1,20 @@
-import { useState } from 'react';
-import { X, UserPlus } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { X, UserPlus, Pencil } from 'lucide-react';
 import { APP_CONFIG } from '../../config/appConfig';
 import { useToast } from '../../components/ui/ToastContext';
 import { useSubmitLock } from '../../hooks/useSubmitLock';
 import { triggerLightHaptic } from '../../services/nativeBridge';
-import { createCustomer } from './creditService';
+import { createCustomer, updateCustomer } from './creditService';
 import { isValidAlgerianPhone, normalizeAlgerianPhone } from './creditUtils';
 
-export function AddCustomerModal({ open, onClose, profile, defaultCreditLimit }) {
+export function AddCustomerModal({
+  open,
+  onClose,
+  profile,
+  defaultCreditLimit,
+  customerToEdit = null,
+}) {
+  const isEditing = Boolean(customerToEdit?.id);
   const { showToast } = useToast();
   const { isSubmitting, runWithLock } = useSubmitLock();
   const [fullName, setFullName] = useState('');
@@ -18,6 +25,26 @@ export function AddCustomerModal({ open, onClose, profile, defaultCreditLimit })
   const [nextDueDate, setNextDueDate] = useState('');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    setError('');
+    if (customerToEdit) {
+      setFullName(customerToEdit.fullName || customerToEdit.customerName || '');
+      setPhone(customerToEdit.phone || '');
+      setCreditLimit(
+        String(customerToEdit.creditLimit || defaultCreditLimit || APP_CONFIG.DEFAULT_CREDIT_LIMIT)
+      );
+      setNextDueDate(customerToEdit.nextDueDate || '');
+      setNotes(customerToEdit.notes || '');
+    } else {
+      setFullName('');
+      setPhone('');
+      setCreditLimit(String(defaultCreditLimit || APP_CONFIG.DEFAULT_CREDIT_LIMIT));
+      setNextDueDate('');
+      setNotes('');
+    }
+  }, [open, customerToEdit, defaultCreditLimit]);
 
   if (!open) return null;
 
@@ -44,21 +71,30 @@ export function AddCustomerModal({ open, onClose, profile, defaultCreditLimit })
       }
 
       try {
-        await createCustomer({
-          fullName: cleanName,
-          phone: cleanPhone,
-          creditLimit: numericLimit,
-          nextDueDate,
-          notes,
-          profile,
-        });
-        await triggerLightHaptic();
-        showToast({ message: `تمت إضافة حساب الزبون «${cleanName}» بنجاح.`, type: 'success' });
-        setFullName('');
-        setPhone('');
-        setCreditLimit(String(defaultCreditLimit || APP_CONFIG.DEFAULT_CREDIT_LIMIT));
-        setNextDueDate('');
-        setNotes('');
+        if (isEditing) {
+          await updateCustomer({
+            customerId: customerToEdit.id,
+            fullName: cleanName,
+            phone: cleanPhone,
+            creditLimit: numericLimit,
+            nextDueDate,
+            notes,
+            profile,
+          });
+          await triggerLightHaptic();
+          showToast({ message: `تم تحديث بيانات الزبون «${cleanName}» بنجاح.`, type: 'success' });
+        } else {
+          await createCustomer({
+            fullName: cleanName,
+            phone: cleanPhone,
+            creditLimit: numericLimit,
+            nextDueDate,
+            notes,
+            profile,
+          });
+          await triggerLightHaptic();
+          showToast({ message: `تمت إضافة حساب الزبون «${cleanName}» بنجاح.`, type: 'success' });
+        }
         onClose();
       } catch (err) {
         const msg = err.message || 'تعذّر حفظ حساب الزبون.';
@@ -81,8 +117,12 @@ export function AddCustomerModal({ open, onClose, profile, defaultCreditLimit })
             id="add-customer-title"
             className="text-lg font-extrabold text-slate-900 dark:text-slate-50 flex items-center gap-2"
           >
-            <UserPlus className="w-5 h-5 text-emerald-600" aria-hidden="true" />
-            <span>إضافة زبون جديد</span>
+            {isEditing ? (
+              <Pencil className="w-5 h-5 text-emerald-600" aria-hidden="true" />
+            ) : (
+              <UserPlus className="w-5 h-5 text-emerald-600" aria-hidden="true" />
+            )}
+            <span>{isEditing ? 'تعديل بيانات الزبون' : 'إضافة زبون جديد'}</span>
           </h3>
           <button
             type="button"
@@ -203,7 +243,11 @@ export function AddCustomerModal({ open, onClose, profile, defaultCreditLimit })
             disabled={isSubmitting}
             className="w-full min-h-[52px] rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-extrabold text-base transition"
           >
-            {isSubmitting ? 'جاري الحفظ...' : 'حفظ حساب الزبون'}
+            {isSubmitting
+              ? 'جاري الحفظ...'
+              : isEditing
+                ? 'حفظ التعديلات'
+                : 'حفظ حساب الزبون'}
           </button>
         </form>
       </div>
