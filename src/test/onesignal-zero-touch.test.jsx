@@ -421,14 +421,107 @@ describe('OneSignal Zero-Touch Delivery & Native CapacitorHttp Regression', () =
     expect(rootGradle).toContain("com.google.gms:google-services:4.4.2");
 
     const appGradle = fs.readFileSync(path.join(root, 'android/app/build.gradle'), 'utf8');
+    expect(appGradle).toContain('applicationId "com.fouadelwaer.superette"');
     expect(appGradle).toContain("apply plugin: 'com.google.gms.google-services'");
+
+    const manifest = fs.readFileSync(
+      path.join(root, 'android/app/src/main/AndroidManifest.xml'),
+      'utf8'
+    );
+    expect(manifest).toContain('android:name=".SuperetteApplication"');
+
+    const superetteApp = fs.readFileSync(
+      path.join(
+        root,
+        'android/app/src/main/java/com/fouadelwaer/superette/SuperetteApplication.java'
+      ),
+      'utf8'
+    );
+    expect(superetteApp).toContain('OneSignal.getDebug().setLogLevel(LogLevel.VERBOSE)');
+    expect(superetteApp).toContain('OneSignal.initWithContext(this, ONESIGNAL_APP_ID)');
+    expect(superetteApp).toContain('cea91871-c9c5-484c-b19d-21fa5c9930cb');
 
     const mainActivity = fs.readFileSync(
       path.join(root, 'android/app/src/main/java/com/fouadelwaer/superette/MainActivity.java'),
       'utf8'
     );
-    expect(mainActivity).toContain('OneSignal.initWithContext(this, ONESIGNAL_APP_ID)');
-    expect(mainActivity).toContain('cea91871-c9c5-484c-b19d-21fa5c9930cb');
+    expect(mainActivity).toContain('registerPlugin(FcmDiagnosticsPlugin.class)');
     expect(mainActivity).toContain('OneSignal.getUser().getPushSubscription().optIn()');
+
+    const fcmPlugin = fs.readFileSync(
+      path.join(
+        root,
+        'android/app/src/main/java/com/fouadelwaer/superette/FcmDiagnosticsPlugin.java'
+      ),
+      'utf8'
+    );
+    expect(fcmPlugin).toContain('@CapacitorPlugin(name = "FcmDiagnostics")');
+    expect(fcmPlugin).toContain('FirebaseMessaging.getInstance()');
+    expect(fcmPlugin).toContain('.getToken()');
+    expect(fcmPlugin).toContain('FCM OK: ');
+    expect(fcmPlugin).toContain('FCM ERROR: ');
+  });
+
+  it('fetches and refreshes native FCM diagnostic status in getOneSignalDiagnostics and enableOneSignalNotifications', async () => {
+    const {
+      checkNativeFcmStatus,
+      getOneSignalDiagnostics,
+      enableOneSignalNotifications,
+      resetOneSignalNativeState,
+    } = await import('../services/oneSignalNative');
+    resetOneSignalNativeState();
+
+    const fcmOkPlugin = {
+      getFcmStatus: vi.fn().mockResolvedValue({ status: 'FCM OK: abcd12345678...', ok: true }),
+    };
+    const fcmErrPlugin = {
+      getFcmStatus: vi.fn().mockResolvedValue({
+        status: 'FCM ERROR: SERVICE_NOT_AVAILABLE',
+        ok: false,
+      }),
+    };
+    const fcmThrowPlugin = {
+      getFcmStatus: vi.fn().mockRejectedValue(new Error('bridge missing')),
+    };
+
+    expect(await checkNativeFcmStatus({ isNativeOverride: false })).toBe('');
+    expect(
+      await checkNativeFcmStatus({ fcmPluginOverride: fcmOkPlugin, isNativeOverride: true })
+    ).toBe('FCM OK: abcd12345678...');
+    expect(
+      await checkNativeFcmStatus({ fcmPluginOverride: fcmThrowPlugin, isNativeOverride: true })
+    ).toBe('FCM ERROR: bridge missing');
+
+    const mockOneSignal = {
+      Debug: { setLogLevel: vi.fn() },
+      initialize: vi.fn(),
+      Notifications: {
+        getPermissionAsync: vi.fn(async () => true),
+        requestPermission: vi.fn(async () => true),
+      },
+      User: {
+        pushSubscription: {
+          getIdAsync: vi.fn(async () => null),
+          getOptedInAsync: vi.fn(async () => false),
+          getTokenAsync: vi.fn(async () => null),
+          optIn: vi.fn(),
+        },
+      },
+    };
+
+    const diagErr = await getOneSignalDiagnostics({
+      pluginOverride: mockOneSignal,
+      fcmPluginOverride: fcmErrPlugin,
+      isNativeOverride: true,
+    });
+    expect(diagErr.fcmStatus).toBe('FCM ERROR: SERVICE_NOT_AVAILABLE');
+
+    const refreshed = await enableOneSignalNotifications({
+      pluginOverride: mockOneSignal,
+      fcmPluginOverride: fcmOkPlugin,
+      isNativeOverride: true,
+    });
+    expect(refreshed.fcmStatus).toBe('FCM OK: abcd12345678...');
+    expect(fcmOkPlugin.getFcmStatus).toHaveBeenCalledTimes(2);
   });
 });

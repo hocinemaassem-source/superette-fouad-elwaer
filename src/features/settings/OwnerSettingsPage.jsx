@@ -77,6 +77,7 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
     optedIn: false,
     subscriptionId: '',
     tokenPresent: false,
+    fcmStatus: '',
     lastError: '',
   });
 
@@ -424,6 +425,32 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
                   >
                     {pushDiag.tokenPresent ? 'موجود' : 'غير موجود'}
                   </span>
+                </div>
+
+                <div
+                  className={`rounded-xl border px-3 py-2 space-y-1 ${
+                    pushDiag.fcmStatus?.startsWith('FCM OK:')
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900'
+                      : pushDiag.fcmStatus?.startsWith('FCM ERROR:')
+                        ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900'
+                        : 'bg-slate-50 dark:bg-slate-950 border-slate-200/70 dark:border-slate-800'
+                  }`}
+                >
+                  <p className="font-bold text-slate-600 dark:text-slate-400">
+                    حالة FCM (FCM Status):
+                  </p>
+                  <p
+                    dir="ltr"
+                    className={`font-mono text-[11px] break-all text-left select-all ${
+                      pushDiag.fcmStatus?.startsWith('FCM OK:')
+                        ? 'text-emerald-800 dark:text-emerald-200'
+                        : pushDiag.fcmStatus?.startsWith('FCM ERROR:')
+                          ? 'text-rose-800 dark:text-rose-200'
+                          : 'text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    {pushDiag.fcmStatus || 'غير متاح خارج تطبيق Android'}
+                  </p>
                 </div>
 
                 <div className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 px-3 py-2 space-y-1">

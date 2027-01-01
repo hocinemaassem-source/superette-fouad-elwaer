@@ -167,6 +167,7 @@ describe('Ticket 4 Strict QA & APK Readiness Audit', () => {
     expect(screen.getByText('حالة التوكن (Push Token):').parentElement).toHaveTextContent(
       'غير موجود'
     );
+    expect(screen.getByText('حالة FCM (FCM Status):')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'تفعيل الإشعارات' })).toBeInTheDocument();
 
     // Save Telegram settings -> writes to settings/integrations without OneSignal keys
