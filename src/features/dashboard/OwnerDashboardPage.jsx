@@ -9,16 +9,25 @@ import {
   Download,
   Database,
 } from 'lucide-react';
-import { COLLECTIONS, ROLES } from '../../config/appConfig';
+import { APP_CONFIG, COLLECTIONS, ROLES } from '../../config/appConfig';
 import { useAuth } from '../../context/AuthContext';
 import { useBranding } from '../../context/BrandingContext';
 import { useFirestoreCollection } from '../../hooks/useFirestoreCollection';
+import { useSubmitLock } from '../../hooks/useSubmitLock';
 import { useToast } from '../../components/ui/ToastContext';
 import { CardSkeleton, StatSkeleton } from '../../components/ui/LoadingSkeleton';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
+import { ConfirmModal } from '../../components/ui/ConfirmModal';
+import { OwnerRecordActions } from '../../components/ui/OwnerRecordActions';
 import { MoneyAmount, OperationDateTime } from '../../components/ui/LtrValue';
+import { deleteCreditTransaction } from '../credits/creditService';
 import { sumTotalCredits } from '../credits/creditUtils';
+import {
+  deleteExpense,
+  deleteShiftClosing,
+  deleteSupplierInvoice,
+} from '../operations/operationsService';
 import { sumRemainingSupplierDebt, sumTodaysExpenses } from '../operations/operationsUtils';
 import { exportReportToCsv } from '../../services/exportCsv';
 import { exportJsonBackup } from '../../services/exportJsonBackup';
@@ -28,6 +37,7 @@ import {
   countUrgentLowStock,
   filterActivityFeed,
 } from './dashboardUtils';
+import { ActivityEditModal } from './ActivityEditModal';
 import { StaffAccessCard } from './StaffAccessCard';
 
 const TIME_FILTERS = [
@@ -52,12 +62,43 @@ const KIND_BADGE_STYLES = {
   shift: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200',
 };
 
+function getDeleteConfirmContent(entry, isOrphanedCredit) {
+  if (!entry) return { title: 'تأكيد الحذف', message: '' };
+  const amountLabel = `${entry.amount ?? 0} ${APP_CONFIG.CURRENCY}`;
+
+  if (entry.collection === COLLECTIONS.CREDIT_TRANSACTIONS) {
+    return {
+      title: 'تأكيد حذف العملية',
+      message: isOrphanedCredit
+        ? `هل أنت متأكد من حذف عملية ${entry.kindLabel} الخاصة بـ «${entry.title}» بقيمة ${amountLabel}؟ حساب الزبون غير موجود (محذوف مسبقاً)، وسيتم حذف العملية فقط وتحديث الإجماليات.`
+        : `هل أنت متأكد من حذف عملية ${entry.kindLabel} الخاصة بـ «${entry.title}» بقيمة ${amountLabel}؟ سيتم إعادة حساب رصيد الزبون تلقائياً.`,
+    };
+  }
+  if (entry.collection === COLLECTIONS.SUPPLIER_INVOICES) {
+    return {
+      title: 'تأكيد حذف فاتورة المورد',
+      message: `هل أنت متأكد من حذف فاتورة المورد «${entry.title}» بقيمة ${amountLabel}؟ سيتم إعادة حساب ديون الموردين تلقائياً وحذف صورة البون إن وجدت.`,
+    };
+  }
+  if (entry.collection === COLLECTIONS.EXPENSES) {
+    return {
+      title: 'تأكيد حذف المصروف',
+      message: `هل أنت متأكد من حذف مصروف «${entry.title}» بقيمة ${amountLabel}؟ سيتم تحديث إجماليات اليوم والصندوق فوراً.`,
+    };
+  }
+  return {
+    title: 'تأكيد حذف إغلاق المناوبة',
+    message: `هل أنت متأكد من حذف سجل إغلاق المناوبة (${entry.staffName || 'إغلاق مناوبة'})؟ لا يمكن التراجع عن هذا الإجراء.`,
+  };
+}
+
 export function OwnerDashboardPage({ onNavigate, profileOverride = null }) {
   const { profile: authProfile } = useAuth();
   const profile = profileOverride || authProfile;
   const isOwner = profile?.role === ROLES.OWNER;
   const { storeName } = useBranding();
   const { showToast } = useToast();
+  const { isSubmitting: isDeletingEntry, runWithLock: runDeleteLock } = useSubmitLock();
 
   const customersQuery = useFirestoreCollection(COLLECTIONS.CUSTOMERS, { maxItems: 200 });
   const txQuery = useFirestoreCollection(COLLECTIONS.CREDIT_TRANSACTIONS, { maxItems: 200 });
@@ -70,6 +111,10 @@ export function OwnerDashboardPage({ onNavigate, profileOverride = null }) {
   const [staffFilter, setStaffFilter] = useState('ALL');
   const [exportingId, setExportingId] = useState('');
   const [exportingJson, setExportingJson] = useState(false);
+
+  // Owner-only edit & delete state for activity feed cards
+  const [editingEntry, setEditingEntry] = useState(null);
+  const [deletingEntry, setDeletingEntry] = useState(null);
 
   const isLoading =
     customersQuery.loading &&
@@ -184,6 +229,63 @@ export function OwnerDashboardPage({ onNavigate, profileOverride = null }) {
       setExportingJson(false);
     }
   };
+
+  const customerIdsSet = useMemo(
+    () => new Set(customersQuery.items.map((c) => c.id)),
+    [customersQuery.items]
+  );
+
+  const isEntryOrphanedCredit = (entry) =>
+    Boolean(
+      entry &&
+        entry.collection === COLLECTIONS.CREDIT_TRANSACTIONS &&
+        !customersQuery.loading &&
+        (!entry.customerId || !customerIdsSet.has(entry.customerId))
+    );
+
+  const handleConfirmDeleteEntry = async () => {
+    if (!deletingEntry?.docId || !isOwner) return;
+    const target = deletingEntry;
+    const orphaned = isEntryOrphanedCredit(target);
+
+    await runDeleteLock(async () => {
+      try {
+        if (target.collection === COLLECTIONS.CREDIT_TRANSACTIONS) {
+          await deleteCreditTransaction({ transactionId: target.docId, profile });
+          await triggerLightHaptic();
+          showToast({
+            message: orphaned
+              ? 'تم حذف العملية وتحديث الإجماليات بنجاح.'
+              : 'تم حذف العملية وإعادة حساب رصيد الزبون تلقائياً.',
+            type: 'success',
+          });
+        } else if (target.collection === COLLECTIONS.SUPPLIER_INVOICES) {
+          await deleteSupplierInvoice({ invoiceId: target.docId, profile });
+          await triggerLightHaptic();
+          showToast({
+            message: 'تم حذف فاتورة المورد وتحديث إجمالي ديون الموردين.',
+            type: 'success',
+          });
+        } else if (target.collection === COLLECTIONS.EXPENSES) {
+          await deleteExpense({ expenseId: target.docId, profile });
+          await triggerLightHaptic();
+          showToast({ message: 'تم حذف المصروف وتحديث الإجماليات.', type: 'success' });
+        } else if (target.collection === COLLECTIONS.SHIFT_CLOSINGS) {
+          await deleteShiftClosing({ shiftId: target.docId, profile });
+          await triggerLightHaptic();
+          showToast({ message: 'تم حذف سجل إغلاق المناوبة بنجاح.', type: 'success' });
+        }
+        setDeletingEntry(null);
+      } catch (err) {
+        showToast({ message: err.message || 'تعذّر حذف العملية.', type: 'error' });
+      }
+    });
+  };
+
+  const deleteConfirmContent = getDeleteConfirmContent(
+    deletingEntry,
+    isEntryOrphanedCredit(deletingEntry)
+  );
 
   return (
     <div className="space-y-5">
@@ -375,49 +477,94 @@ export function OwnerDashboardPage({ onNavigate, profileOverride = null }) {
           />
         ) : (
           <ul className="space-y-2.5">
-            {filteredActivities.slice(0, 40).map((entry) => (
-              <li
-                key={entry.id}
-                className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md shrink-0 ${
-                        KIND_BADGE_STYLES[entry.kind] || KIND_BADGE_STYLES.supplier
-                      }`}
-                    >
-                      {entry.kindLabel}
-                    </span>
-                    <p className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
-                      {entry.title}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 mt-1">
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      العامل: {entry.staffName}
-                      {entry.note ? ` • ${entry.note}` : ''}
-                    </p>
-                    <OperationDateTime
-                      value={entry.date}
-                      className="text-[11px] text-slate-400 dark:text-slate-500"
+            {filteredActivities.slice(0, 40).map((entry) => {
+              const isOrphaned = isEntryOrphanedCredit(entry);
+              return (
+                <li
+                  key={entry.id}
+                  className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md shrink-0 ${
+                            KIND_BADGE_STYLES[entry.kind] || KIND_BADGE_STYLES.supplier
+                          }`}
+                        >
+                          {entry.kindLabel}
+                        </span>
+                        <p className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
+                          {entry.title}
+                        </p>
+                        {isOrphaned && (
+                          <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md shrink-0 bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200/70 dark:border-rose-900/70">
+                            زبون محذوف
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 mt-1">
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          العامل: {entry.staffName}
+                          {entry.note ? ` • ${entry.note}` : ''}
+                        </p>
+                        <OperationDateTime
+                          value={entry.date}
+                          className="text-[11px] text-slate-400 dark:text-slate-500"
+                        />
+                      </div>
+                    </div>
+
+                    <MoneyAmount
+                      amount={entry.amount}
+                      className={
+                        entry.kind === 'payment'
+                          ? 'text-sm text-emerald-600 dark:text-emerald-400 shrink-0'
+                          : 'text-sm text-slate-900 dark:text-slate-100 shrink-0'
+                      }
                     />
                   </div>
-                </div>
 
-                <MoneyAmount
-                  amount={entry.amount}
-                  className={
-                    entry.kind === 'payment'
-                      ? 'text-sm text-emerald-600 dark:text-emerald-400 shrink-0'
-                      : 'text-sm text-slate-900 dark:text-slate-100 shrink-0'
-                  }
-                />
-              </li>
-            ))}
+                  {isOwner && (
+                    <OwnerRecordActions
+                      isOwner={isOwner}
+                      itemLabel={`${entry.kindLabel} ${entry.title}`}
+                      onEdit={() => setEditingEntry(entry)}
+                      onDelete={() => setDeletingEntry(entry)}
+                      className="pt-2 border-t border-slate-100 dark:border-slate-800 justify-end"
+                    />
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>
+
+      {isOwner && (
+        <>
+          <ActivityEditModal
+            open={Boolean(editingEntry)}
+            entry={editingEntry}
+            isOwner={isOwner}
+            isOrphanedCredit={isEntryOrphanedCredit(editingEntry)}
+            profile={profile}
+            onClose={() => setEditingEntry(null)}
+          />
+
+          <ConfirmModal
+            open={Boolean(deletingEntry)}
+            title={deleteConfirmContent.title}
+            message={deleteConfirmContent.message}
+            confirmLabel="حذف"
+            cancelLabel="إلغاء"
+            variant="danger"
+            isSubmitting={isDeletingEntry}
+            onConfirm={handleConfirmDeleteEntry}
+            onCancel={() => setDeletingEntry(null)}
+          />
+        </>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { CREDIT_TX_TYPES } from '../../config/appConfig';
+import { COLLECTIONS, CREDIT_TX_TYPES } from '../../config/appConfig';
 import { getLocalIsoDate, toDateSafe } from '../credits/creditUtils';
 import { LOW_STOCK_URGENCIES } from '../operations/operationsUtils';
 
@@ -28,6 +28,9 @@ export function buildActivityFeed({
     const dt = toDateSafe(tx.createdAt);
     entries.push({
       id: `tx-${tx.id}`,
+      docId: tx.id,
+      collection: COLLECTIONS.CREDIT_TRANSACTIONS,
+      customerId: tx.customerId || '',
       kind: isPayment ? 'payment' : 'credit',
       kindLabel: isPayment ? 'تسديد كريدي' : 'كريدي جديد',
       title: tx.customerName || 'زبون',
@@ -36,6 +39,7 @@ export function buildActivityFeed({
       note: tx.note || '',
       date: dt,
       timestamp: dt ? dt.getTime() : 0,
+      raw: tx,
     });
   }
 
@@ -44,6 +48,8 @@ export function buildActivityFeed({
     const total = typeof inv.totalAmount === 'number' ? inv.totalAmount : Number(inv.amount) || 0;
     entries.push({
       id: `inv-${inv.id}`,
+      docId: inv.id,
+      collection: COLLECTIONS.SUPPLIER_INVOICES,
       kind: 'supplier',
       kindLabel: 'فاتورة مورد',
       title: inv.supplierName || 'مورد',
@@ -52,6 +58,7 @@ export function buildActivityFeed({
       note: inv.note || '',
       date: dt,
       timestamp: dt ? dt.getTime() : 0,
+      raw: inv,
     });
   }
 
@@ -59,6 +66,8 @@ export function buildActivityFeed({
     const dt = toDateSafe(exp.createdAt);
     entries.push({
       id: `exp-${exp.id}`,
+      docId: exp.id,
+      collection: COLLECTIONS.EXPENSES,
       kind: 'expense',
       kindLabel: 'مصروف يومي',
       title: exp.category || exp.title || 'مصروف',
@@ -67,6 +76,7 @@ export function buildActivityFeed({
       note: exp.note || '',
       date: dt,
       timestamp: dt ? dt.getTime() : 0,
+      raw: exp,
     });
   }
 
@@ -75,6 +85,8 @@ export function buildActivityFeed({
     const cash = typeof sh.cashInDrawer === 'number' ? sh.cashInDrawer : Number(sh.cashCounted) || 0;
     entries.push({
       id: `sh-${sh.id}`,
+      docId: sh.id,
+      collection: COLLECTIONS.SHIFT_CLOSINGS,
       kind: 'shift',
       kindLabel: 'إغلاق الكيسة',
       title: 'إغلاق مناوبة',
@@ -83,6 +95,7 @@ export function buildActivityFeed({
       note: sh.note || '',
       date: dt,
       timestamp: dt ? dt.getTime() : 0,
+      raw: sh,
     });
   }
 

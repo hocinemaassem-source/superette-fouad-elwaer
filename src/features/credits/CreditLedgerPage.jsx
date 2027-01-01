@@ -99,7 +99,11 @@ export function CreditLedgerPage({ profileOverride = null }) {
     if (!deletingCustomer?.id || !isOwner) return;
     await runDeleteLock(async () => {
       try {
-        await deleteCustomer({ customerId: deletingCustomer.id, profile });
+        await deleteCustomer({
+          customerId: deletingCustomer.id,
+          customerName: deletingCustomer.fullName || deletingCustomer.customerName || '',
+          profile,
+        });
         await triggerLightHaptic();
         if (historyCustomer?.id === deletingCustomer.id) {
           setHistoryCustomer(null);

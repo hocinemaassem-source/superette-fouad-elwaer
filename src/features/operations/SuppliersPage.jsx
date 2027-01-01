@@ -25,6 +25,7 @@ import {
 import {
   createSupplierInvoice,
   deleteSupplierInvoice,
+  deleteSupplierInvoicesByName,
   fetchReceiptImage,
   updateSupplierInvoice,
 } from './operationsService';
@@ -75,6 +76,7 @@ export function SuppliersPage({ profileOverride = null }) {
   const [editNote, setEditNote] = useState('');
   const [editError, setEditError] = useState('');
   const [deletingInvoice, setDeletingInvoice] = useState(null);
+  const [deletingSupplierName, setDeletingSupplierName] = useState('');
   const { isSubmitting: isMutatingOwner, runWithLock: runOwnerLock } = useSubmitLock();
 
   const handleOpenEditInvoice = (inv) => {
@@ -140,10 +142,40 @@ export function SuppliersPage({ profileOverride = null }) {
     });
   };
 
+  const handleConfirmDeleteAllSupplierInvoices = async () => {
+    if (!deletingSupplierName || !isOwner) return;
+    await runOwnerLock(async () => {
+      try {
+        const res = await deleteSupplierInvoicesByName({
+          supplierName: deletingSupplierName,
+          profile,
+        });
+        await triggerLightHaptic();
+        showToast({
+          message: `تم حذف المورد «${deletingSupplierName}» (${res.deletedInvoicesCount} فاتورة) وتحديث الإجماليات.`,
+          type: 'success',
+        });
+        setDeletingSupplierName('');
+      } catch (err) {
+        showToast({ message: err.message || 'تعذّر حذف فواتير المورد.', type: 'error' });
+      }
+    });
+  };
+
   const editPreviewRemaining = computeRemainingDebt(
     editTotalAmount,
     editPaidAmount === '' ? 0 : editPaidAmount
   );
+
+  const invoiceCountBySupplier = useMemo(() => {
+    const counts = new Map();
+    for (const inv of invoicesQuery.items) {
+      const key = String(inv.supplierName || '').trim();
+      if (!key) continue;
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return counts;
+  }, [invoicesQuery.items]);
 
   const todaysIncoming = useMemo(
     () => sumTodaysIncomingGoods(invoicesQuery.items),
@@ -612,15 +644,35 @@ export function SuppliersPage({ profileOverride = null }) {
                   </button>
                 )}
 
-                {isOwner && (
-                  <OwnerRecordActions
-                    isOwner={isOwner}
-                    itemLabel={`فاتورة ${inv.supplierName || 'المورد'}`}
-                    onEdit={() => handleOpenEditInvoice(inv)}
-                    onDelete={() => setDeletingInvoice(inv)}
-                    className="pt-2 border-t border-slate-100 dark:border-slate-800 justify-end"
-                  />
-                )}
+                {isOwner && (() => {
+                  const trimmedSupplier = String(inv.supplierName || '').trim();
+                  const supplierCount = invoiceCountBySupplier.get(trimmedSupplier) || 0;
+                  return (
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                      {supplierCount >= 2 ? (
+                        <button
+                          type="button"
+                          onClick={() => setDeletingSupplierName(trimmedSupplier)}
+                          aria-label={`حذف كل فواتير المورد ${trimmedSupplier}`}
+                          className="min-h-[44px] px-3 rounded-xl bg-rose-50/70 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-950/70 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-900/80 font-bold text-[11px] inline-flex items-center justify-center gap-1.5 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>حذف المورد ({supplierCount})</span>
+                        </button>
+                      ) : (
+                        <span />
+                      )}
+
+                      <OwnerRecordActions
+                        isOwner={isOwner}
+                        itemLabel={`فاتورة ${inv.supplierName || 'المورد'}`}
+                        onEdit={() => handleOpenEditInvoice(inv)}
+                        onDelete={() => setDeletingInvoice(inv)}
+                        className="justify-end"
+                      />
+                    </div>
+                  );
+                })()}
               </li>
             );
           })}
@@ -782,6 +834,19 @@ export function SuppliersPage({ profileOverride = null }) {
         isSubmitting={isMutatingOwner}
         onConfirm={handleConfirmDeleteInvoice}
         onCancel={() => setDeletingInvoice(null)}
+      />
+
+      {/* Owner-Only Cascade Delete All Supplier Invoices Confirm Modal */}
+      <ConfirmModal
+        open={Boolean(deletingSupplierName)}
+        title="تأكيد حذف جميع فواتير المورد"
+        message={`هل أنت متأكد من حذف المورد «${deletingSupplierName}» وجميع فواتيره (${invoiceCountBySupplier.get(deletingSupplierName) || 0}) وصور البونات المرتبطة بها؟ لا يمكن التراجع عن هذا الإجراء.`}
+        confirmLabel="حذف الكل"
+        cancelLabel="إلغاء"
+        variant="danger"
+        isSubmitting={isMutatingOwner}
+        onConfirm={handleConfirmDeleteAllSupplierInvoices}
+        onCancel={() => setDeletingSupplierName('')}
       />
 
       {/* Lazy Receipt Image Modal */}

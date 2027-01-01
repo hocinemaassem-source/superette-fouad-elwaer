@@ -4,10 +4,14 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  query,
   runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
+  writeBatch,
 } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../../firebase/config';
 import { APP_CONFIG, COLLECTIONS, ROLES } from '../../config/appConfig';
@@ -352,7 +356,6 @@ export async function deleteSupplierInvoice({ invoiceId, profile }) {
   }
 
   const invoiceRef = doc(firestore, COLLECTIONS.SUPPLIER_INVOICES, invoiceId);
-  const receiptRef = doc(firestore, COLLECTIONS.RECEIPT_IMAGES, invoiceId);
 
   return await runTransaction(firestore, async (transaction) => {
     const invoiceSnap = await transaction.get(invoiceRef);
@@ -360,9 +363,11 @@ export async function deleteSupplierInvoice({ invoiceId, profile }) {
       throw new Error('الفاتورة غير موجودة في قاعدة البيانات.');
     }
 
-    const receiptSnap = invoiceSnap.data()?.hasReceipt
-      ? await transaction.get(receiptRef)
-      : null;
+    const invoiceData = invoiceSnap.data() || {};
+    const receiptDocId = invoiceData.receiptImageId || invoiceId;
+    const shouldCheckReceipt = Boolean(invoiceData.hasReceipt || invoiceData.receiptImageId);
+    const receiptRef = doc(firestore, COLLECTIONS.RECEIPT_IMAGES, receiptDocId);
+    const receiptSnap = shouldCheckReceipt ? await transaction.get(receiptRef) : null;
 
     transaction.delete(invoiceRef);
     if (receiptSnap?.exists()) {
@@ -371,6 +376,58 @@ export async function deleteSupplierInvoice({ invoiceId, profile }) {
 
     return { invoiceId };
   });
+}
+
+/**
+ * Owner-only: cascade-deletes all invoices (and any linked receipt images) belonging
+ * to a given supplier name using batched writes so no orphaned supplier records remain.
+ */
+export async function deleteSupplierInvoicesByName({ supplierName, profile }) {
+  const firestore = ensureDb();
+  assertOwner(profile);
+
+  const cleanSupplier = String(supplierName || '').trim();
+  if (!cleanSupplier) {
+    throw new Error('اسم المورد غير صالح.');
+  }
+
+  const invQuery = query(
+    collection(firestore, COLLECTIONS.SUPPLIER_INVOICES),
+    where('supplierName', '==', cleanSupplier)
+  );
+  const invSnapshot = await getDocs(invQuery);
+
+  const refsToDelete = [];
+  let deletedInvoicesCount = 0;
+  let deletedReceiptsCount = 0;
+
+  for (const snap of invSnapshot.docs || []) {
+    refsToDelete.push(snap.ref);
+    deletedInvoicesCount += 1;
+
+    const data = typeof snap.data === 'function' ? snap.data() : {};
+    const receiptDocId = data?.receiptImageId || snap.id;
+    if (receiptDocId && (data?.hasReceipt || data?.receiptImageId)) {
+      refsToDelete.push(doc(firestore, COLLECTIONS.RECEIPT_IMAGES, receiptDocId));
+      deletedReceiptsCount += 1;
+    }
+  }
+
+  const CHUNK_SIZE = 450;
+  for (let i = 0; i < refsToDelete.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(firestore);
+    const slice = refsToDelete.slice(i, i + CHUNK_SIZE);
+    for (const ref of slice) {
+      batch.delete(ref);
+    }
+    await batch.commit();
+  }
+
+  return {
+    supplierName: cleanSupplier,
+    deletedInvoicesCount,
+    deletedReceiptsCount,
+  };
 }
 
 /**

@@ -280,7 +280,7 @@ export async function updateCustomer({
  * Owner-only: deletes a customer and all linked credit transactions in atomic batches
  * so total ledger balances stay 100% accurate.
  */
-export async function deleteCustomer({ customerId, profile }) {
+export async function deleteCustomer({ customerId, customerName = '', profile }) {
   const firestore = ensureDb();
   assertOwner(profile);
 
@@ -288,12 +288,35 @@ export async function deleteCustomer({ customerId, profile }) {
     throw new Error('معرّف الزبون غير صالح.');
   }
 
+  const refsByKey = new Map();
   const txQuery = query(
     collection(firestore, COLLECTIONS.CREDIT_TRANSACTIONS),
     where('customerId', '==', customerId)
   );
   const txSnapshot = await getDocs(txQuery);
-  const txRefs = txSnapshot.docs.map((snap) => snap.ref);
+  for (const snap of txSnapshot.docs || []) {
+    const key = snap.id || snap.ref?.id || snap.ref;
+    refsByKey.set(key, snap.ref);
+  }
+
+  const cleanName = String(customerName || '').trim();
+  if (cleanName) {
+    const txByNameQuery = query(
+      collection(firestore, COLLECTIONS.CREDIT_TRANSACTIONS),
+      where('customerName', '==', cleanName)
+    );
+    const byNameSnapshot = await getDocs(txByNameQuery);
+    for (const snap of byNameSnapshot.docs || []) {
+      const data = typeof snap.data === 'function' ? snap.data() : {};
+      // Only cascade-delete records belonging to this customer or legacy orphaned records missing customerId
+      if (!data?.customerId || data.customerId === customerId) {
+        const key = snap.id || snap.ref?.id || snap.ref;
+        refsByKey.set(key, snap.ref);
+      }
+    }
+  }
+
+  const txRefs = Array.from(refsByKey.values());
   const customerRef = doc(firestore, COLLECTIONS.CUSTOMERS, customerId);
 
   const CHUNK_SIZE = 450;
