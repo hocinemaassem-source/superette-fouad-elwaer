@@ -168,6 +168,10 @@ describe('Ticket 4 Strict QA & APK Readiness Audit', () => {
       'غير موجود'
     );
     expect(screen.getByText('حالة FCM (FCM Status):')).toBeInTheDocument();
+    expect(screen.getByText('حالة OneSignal الأصلية (Native SDK):')).toBeInTheDocument();
+    expect(screen.getByText('حالة الاشتراك الأصلية (Native OptedIn):')).toBeInTheDocument();
+    expect(screen.getByText('معرّف الاشتراك الأصلي (Native ID):')).toBeInTheDocument();
+    expect(screen.getByText('التوكن الأصلي (Native Token):')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'تفعيل الإشعارات' })).toBeInTheDocument();
 
     // Save Telegram settings -> writes to settings/integrations without OneSignal keys

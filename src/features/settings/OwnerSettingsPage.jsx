@@ -78,6 +78,13 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
     subscriptionId: '',
     tokenPresent: false,
     fcmStatus: '',
+    nativeStatus: {
+      ok: false,
+      id: '',
+      token: '',
+      optedIn: false,
+      error: '',
+    },
     lastError: '',
   });
 
@@ -149,17 +156,24 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
       const next = await enableOneSignalNotifications();
       setPushDiag(next);
       await triggerLightHaptic();
+      const resolvedSubId = next.subscriptionId || next.nativeStatus?.id || '';
+      const resolvedOptedIn = Boolean(next.permissionGranted || next.nativeStatus?.optedIn);
       if (!next.supported) {
         showToast({
           message: 'تسجيل إشعارات الدفع يعمل داخل تطبيق Android فقط.',
           type: 'info',
         });
-      } else if (next.lastError && !next.subscriptionId) {
+      } else if (next.lastError && !resolvedSubId) {
         showToast({
           message: `حدث خطأ أثناء تفعيل الإشعارات: ${next.lastError}`,
           type: 'error',
         });
-      } else if (next.permissionGranted && next.subscriptionId) {
+      } else if (next.nativeStatus?.error && !resolvedSubId) {
+        showToast({
+          message: `حدث خطأ أصلي أثناء تفعيل الإشعارات: ${next.nativeStatus.error}`,
+          type: 'error',
+        });
+      } else if (resolvedOptedIn && resolvedSubId) {
         showToast({
           message: 'تم تفعيل الإشعارات وتسجيل الجهاز بنجاح.',
           type: 'success',
@@ -463,6 +477,73 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
                   >
                     {pushDiag.subscriptionId || 'غير مسجّل بعد'}
                   </p>
+                </div>
+
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 px-3 py-2.5 space-y-2">
+                  <p className="font-bold text-slate-700 dark:text-slate-300">
+                    حالة OneSignal الأصلية (Native SDK):
+                  </p>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-slate-600 dark:text-slate-400">
+                      حالة الاشتراك الأصلية (Native OptedIn):
+                    </span>
+                    <span
+                      className={`font-extrabold px-2.5 py-0.5 rounded-full ${
+                        pushDiag.nativeStatus?.optedIn
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                          : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                      }`}
+                    >
+                      {!pushDiag.supported
+                        ? 'غير متاح'
+                        : pushDiag.nativeStatus?.optedIn
+                          ? 'نعم'
+                          : 'لا'}
+                    </span>
+                  </div>
+
+                  <div className="space-y-0.5">
+                    <p className="font-bold text-slate-600 dark:text-slate-400">
+                      معرّف الاشتراك الأصلي (Native ID):
+                    </p>
+                    <p
+                      dir="ltr"
+                      className="font-mono text-[11px] text-slate-900 dark:text-slate-100 break-all text-left select-all"
+                    >
+                      {!pushDiag.supported
+                        ? 'غير متاح خارج تطبيق Android'
+                        : pushDiag.nativeStatus?.id || 'غير مسجّل بعد'}
+                    </p>
+                  </div>
+
+                  <div className="space-y-0.5">
+                    <p className="font-bold text-slate-600 dark:text-slate-400">
+                      التوكن الأصلي (Native Token):
+                    </p>
+                    <p
+                      dir="ltr"
+                      className="font-mono text-[11px] text-slate-900 dark:text-slate-100 break-all text-left select-all"
+                    >
+                      {!pushDiag.supported
+                        ? 'غير متاح خارج تطبيق Android'
+                        : pushDiag.nativeStatus?.token || 'غير موجود'}
+                    </p>
+                  </div>
+
+                  {pushDiag.supported && pushDiag.nativeStatus?.error && (
+                    <div className="rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 px-2.5 py-1.5 space-y-0.5">
+                      <p className="font-bold text-rose-700 dark:text-rose-300">
+                        خطأ Native SDK:
+                      </p>
+                      <p
+                        dir="ltr"
+                        className="font-mono text-[11px] text-rose-800 dark:text-rose-200 break-all text-left select-all"
+                      >
+                        {pushDiag.nativeStatus.error}
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {pushDiag.lastError && (

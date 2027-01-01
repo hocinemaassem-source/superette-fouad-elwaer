@@ -27,6 +27,13 @@ let latestDiagnostics = {
   subscriptionId: '',
   tokenPresent: false,
   fcmStatus: '',
+  nativeStatus: {
+    ok: false,
+    id: '',
+    token: '',
+    optedIn: false,
+    error: '',
+  },
 };
 
 function isNativePlatform(isNativeOverride = null) {
@@ -218,6 +225,13 @@ export function resetOneSignalNativeState() {
     subscriptionId: '',
     tokenPresent: false,
     fcmStatus: '',
+    nativeStatus: {
+      ok: false,
+      id: '',
+      token: '',
+      optedIn: false,
+      error: '',
+    },
   };
 }
 
@@ -381,9 +395,84 @@ export async function checkNativeFcmStatus({
   }
 }
 
+function createEmptyNativeStatus(error = '') {
+  return {
+    ok: false,
+    id: '',
+    token: '',
+    optedIn: false,
+    error,
+  };
+}
+
+function normalizeNativeOneSignalStatus(res) {
+  if (!res || typeof res !== 'object') {
+    return createEmptyNativeStatus('Empty native OneSignal diagnostic response');
+  }
+  return {
+    ok: Boolean(res.ok),
+    id: res.id ? String(res.id).trim() : '',
+    token: res.token ? String(res.token).trim() : '',
+    optedIn: Boolean(res.optedIn),
+    error: res.error ? String(res.error).trim() : '',
+  };
+}
+
+/**
+ * Calls the native Android FcmDiagnostics Capacitor plugin to read
+ * OneSignal.getUser().getPushSubscription().{getId,getToken,getOptedIn}() directly.
+ */
+export async function getNativeOneSignalStatus({
+  fcmPluginOverride = null,
+  isNativeOverride = null,
+} = {}) {
+  if (!isNativePlatform(isNativeOverride)) {
+    return createEmptyNativeStatus('');
+  }
+
+  const plugin = fcmPluginOverride || FcmDiagnostics;
+  if (!plugin || typeof plugin.getNativeOneSignalStatus !== 'function') {
+    return createEmptyNativeStatus('Native OneSignal diagnostics unavailable');
+  }
+
+  try {
+    const res = await plugin.getNativeOneSignalStatus();
+    return normalizeNativeOneSignalStatus(res);
+  } catch (err) {
+    return createEmptyNativeStatus(formatErrorMessage(err));
+  }
+}
+
+/**
+ * Calls the native Android FcmDiagnostics Capacitor plugin to execute
+ * OneSignal.getUser().getPushSubscription().optIn() and
+ * OneSignal.getNotifications().requestPermission(true, Continue.none()) directly.
+ */
+export async function forceNativeOneSignalOptIn({
+  fcmPluginOverride = null,
+  isNativeOverride = null,
+} = {}) {
+  if (!isNativePlatform(isNativeOverride)) {
+    return createEmptyNativeStatus('');
+  }
+
+  const plugin = fcmPluginOverride || FcmDiagnostics;
+  if (!plugin || typeof plugin.forceNativeOneSignalOptIn !== 'function') {
+    return createEmptyNativeStatus('Native OneSignal opt-in unavailable');
+  }
+
+  try {
+    const res = await plugin.forceNativeOneSignalOptIn();
+    return normalizeNativeOneSignalStatus(res);
+  } catch (err) {
+    return createEmptyNativeStatus(formatErrorMessage(err));
+  }
+}
+
 /**
  * Reads live OneSignal native notification permission, push subscription ID,
- * FCM token presence, native FCM getToken status, opt-in status, and last recorded error.
+ * FCM token presence, native FCM getToken status, direct native OneSignal SDK status,
+ * opt-in status, and last recorded error.
  */
 export async function getOneSignalDiagnostics({
   appId = ONESIGNAL_APP_ID,
@@ -402,12 +491,16 @@ export async function getOneSignalDiagnostics({
       subscriptionId: '',
       tokenPresent: false,
       fcmStatus: '',
+      nativeStatus: createEmptyNativeStatus(''),
       lastError: '',
     };
   }
 
-  const fcmStatus = await checkNativeFcmStatus({ fcmPluginOverride, isNativeOverride });
-  latestDiagnostics = { ...latestDiagnostics, fcmStatus };
+  const [fcmStatus, nativeStatus] = await Promise.all([
+    checkNativeFcmStatus({ fcmPluginOverride, isNativeOverride }),
+    getNativeOneSignalStatus({ fcmPluginOverride, isNativeOverride }),
+  ]);
+  latestDiagnostics = { ...latestDiagnostics, fcmStatus, nativeStatus };
 
   const cleanAppId = String(appId || ONESIGNAL_APP_ID).trim();
   const plugin = resolveOneSignalPlugin(pluginOverride);
@@ -421,6 +514,7 @@ export async function getOneSignalDiagnostics({
       subscriptionId: latestDiagnostics.subscriptionId,
       tokenPresent: latestDiagnostics.tokenPresent,
       fcmStatus,
+      nativeStatus,
       lastError: lastError || 'OneSignal Cordova plugin not ready yet',
     };
   }
@@ -481,6 +575,7 @@ export async function getOneSignalDiagnostics({
       subscriptionId,
       tokenPresent,
       fcmStatus,
+      nativeStatus,
     };
 
     return {
@@ -492,6 +587,7 @@ export async function getOneSignalDiagnostics({
       subscriptionId,
       tokenPresent,
       fcmStatus,
+      nativeStatus,
       lastError,
     };
   } catch (err) {
@@ -505,14 +601,16 @@ export async function getOneSignalDiagnostics({
       subscriptionId: latestDiagnostics.subscriptionId,
       tokenPresent: latestDiagnostics.tokenPresent,
       fcmStatus,
+      nativeStatus,
       lastError: message,
     };
   }
 }
 
 /**
- * Re-runs OneSignal initialize, Android notification permission prompt (with settings fallback),
- * and push opt-in, then returns refreshed diagnostic ID, Token, and FCM status.
+ * Forces native Android OneSignal opt-in + permission request directly via FcmDiagnosticsPlugin,
+ * re-runs OneSignal Cordova initialize/permission/opt-in when available,
+ * and returns refreshed JS + native diagnostic ID, Token, OptedIn, and FCM status.
  */
 export async function enableOneSignalNotifications({
   appId = ONESIGNAL_APP_ID,
@@ -529,19 +627,27 @@ export async function enableOneSignalNotifications({
     });
   }
 
+  lastError = '';
+  const forcedNativeStatus = await forceNativeOneSignalOptIn({
+    fcmPluginOverride,
+    isNativeOverride,
+  });
+
   const cleanAppId = String(appId || ONESIGNAL_APP_ID).trim();
   const plugin = resolveOneSignalPlugin(pluginOverride);
   if (!plugin) {
     lastError = 'OneSignal Cordova plugin not ready yet';
-    return getOneSignalDiagnostics({
+    const next = await getOneSignalDiagnostics({
       appId: cleanAppId,
       pluginOverride,
       fcmPluginOverride,
       isNativeOverride,
     });
+    return {
+      ...next,
+      nativeStatus: next.nativeStatus?.ok ? next.nativeStatus : forcedNativeStatus,
+    };
   }
-
-  lastError = '';
 
   try {
     setVerboseLogLevel(plugin);
@@ -573,12 +679,16 @@ export async function enableOneSignalNotifications({
     recordError('optIn', err);
   }
 
-  return getOneSignalDiagnostics({
+  const next = await getOneSignalDiagnostics({
     appId: cleanAppId,
     pluginOverride,
     fcmPluginOverride,
     isNativeOverride,
   });
+  return {
+    ...next,
+    nativeStatus: next.nativeStatus?.ok ? next.nativeStatus : forcedNativeStatus,
+  };
 }
 
 /**

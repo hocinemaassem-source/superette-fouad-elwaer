@@ -412,6 +412,7 @@ describe('OneSignal Zero-Touch Delivery & Native CapacitorHttp Regression', () =
     const gsPath = path.join(root, 'android/app/google-services.json');
     expect(fs.existsSync(gsPath)).toBe(true);
     const gsJson = JSON.parse(fs.readFileSync(gsPath, 'utf8'));
+    expect(gsJson.project_info?.project_id).toBe('superette-fouad-elwaer-72abf');
     const pkgNames = (gsJson.client || []).map(
       (c) => c.client_info?.android_client_info?.package_name
     );
@@ -460,6 +461,15 @@ describe('OneSignal Zero-Touch Delivery & Native CapacitorHttp Regression', () =
     expect(fcmPlugin).toContain('.getToken()');
     expect(fcmPlugin).toContain('FCM OK: ');
     expect(fcmPlugin).toContain('FCM ERROR: ');
+    expect(fcmPlugin).toContain('public void getNativeOneSignalStatus(PluginCall call)');
+    expect(fcmPlugin).toContain('OneSignal.getUser().getPushSubscription().getId()');
+    expect(fcmPlugin).toContain('OneSignal.getUser().getPushSubscription().getToken()');
+    expect(fcmPlugin).toContain('OneSignal.getUser().getPushSubscription().getOptedIn()');
+    expect(fcmPlugin).toContain('public void forceNativeOneSignalOptIn(PluginCall call)');
+    expect(fcmPlugin).toContain('OneSignal.getUser().getPushSubscription().optIn()');
+    expect(fcmPlugin).toContain(
+      'OneSignal.getNotifications().requestPermission(true, Continue.none())'
+    );
   });
 
   it('fetches and refreshes native FCM diagnostic status in getOneSignalDiagnostics and enableOneSignalNotifications', async () => {
@@ -523,5 +533,90 @@ describe('OneSignal Zero-Touch Delivery & Native CapacitorHttp Regression', () =
     });
     expect(refreshed.fcmStatus).toBe('FCM OK: abcd12345678...');
     expect(fcmOkPlugin.getFcmStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads native OneSignal SDK status and triggers forceNativeOneSignalOptIn even when Cordova plugin is missing', async () => {
+    const {
+      getNativeOneSignalStatus,
+      forceNativeOneSignalOptIn,
+      getOneSignalDiagnostics,
+      enableOneSignalNotifications,
+      resetOneSignalNativeState,
+    } = await import('../services/oneSignalNative');
+    resetOneSignalNativeState();
+
+    const nativePlugin = {
+      getFcmStatus: vi.fn().mockResolvedValue({ status: 'FCM OK: fcm123456789...', ok: true }),
+      getNativeOneSignalStatus: vi.fn().mockResolvedValue({
+        ok: true,
+        id: 'native-sub-id-42',
+        token: 'native-fcm-token-xyz',
+        optedIn: true,
+        error: '',
+      }),
+      forceNativeOneSignalOptIn: vi.fn().mockResolvedValue({
+        ok: true,
+        id: 'native-sub-id-42',
+        token: 'native-fcm-token-xyz',
+        optedIn: true,
+        error: '',
+      }),
+    };
+
+    const webStatus = await getNativeOneSignalStatus({
+      fcmPluginOverride: nativePlugin,
+      isNativeOverride: false,
+    });
+    expect(webStatus).toEqual({ ok: false, id: '', token: '', optedIn: false, error: '' });
+    expect(nativePlugin.getNativeOneSignalStatus).not.toHaveBeenCalled();
+
+    const directStatus = await getNativeOneSignalStatus({
+      fcmPluginOverride: nativePlugin,
+      isNativeOverride: true,
+    });
+    expect(directStatus).toEqual({
+      ok: true,
+      id: 'native-sub-id-42',
+      token: 'native-fcm-token-xyz',
+      optedIn: true,
+      error: '',
+    });
+
+    const diagWithoutCordova = await getOneSignalDiagnostics({
+      fcmPluginOverride: nativePlugin,
+      isNativeOverride: true,
+    });
+    expect(diagWithoutCordova.pluginDetected).toBe(false);
+    expect(diagWithoutCordova.nativeStatus.id).toBe('native-sub-id-42');
+    expect(diagWithoutCordova.nativeStatus.token).toBe('native-fcm-token-xyz');
+    expect(diagWithoutCordova.nativeStatus.optedIn).toBe(true);
+
+    const enabledWithoutCordova = await enableOneSignalNotifications({
+      fcmPluginOverride: nativePlugin,
+      isNativeOverride: true,
+    });
+    expect(nativePlugin.forceNativeOneSignalOptIn).toHaveBeenCalledTimes(1);
+    expect(enabledWithoutCordova.nativeStatus.id).toBe('native-sub-id-42');
+
+    const failingPlugin = {
+      getNativeOneSignalStatus: vi.fn().mockRejectedValue(new Error('OneSignal not initialized')),
+      forceNativeOneSignalOptIn: vi.fn().mockRejectedValue(new Error('optIn failed')),
+    };
+    expect(
+      (
+        await getNativeOneSignalStatus({
+          fcmPluginOverride: failingPlugin,
+          isNativeOverride: true,
+        })
+      ).error
+    ).toBe('OneSignal not initialized');
+    expect(
+      (
+        await forceNativeOneSignalOptIn({
+          fcmPluginOverride: failingPlugin,
+          isNativeOverride: true,
+        })
+      ).error
+    ).toBe('optIn failed');
   });
 });
