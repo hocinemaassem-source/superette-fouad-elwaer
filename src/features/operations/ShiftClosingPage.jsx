@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Calculator, Lock } from 'lucide-react';
-import { APP_CONFIG, COLLECTIONS } from '../../config/appConfig';
+import { APP_CONFIG, COLLECTIONS, ROLES } from '../../config/appConfig';
 import { useAuth } from '../../context/AuthContext';
 import { useBranding } from '../../context/BrandingContext';
 import { useFirestoreCollection } from '../../hooks/useFirestoreCollection';
@@ -20,6 +20,7 @@ import {
 export function ShiftClosingPage({ profileOverride = null }) {
   const { profile: authProfile } = useAuth();
   const profile = profileOverride || authProfile;
+  const isStaff = profile?.role === ROLES.STAFF;
   const { storeName } = useBranding();
   const { showToast } = useToast();
 
@@ -69,6 +70,12 @@ export function ShiftClosingPage({ profileOverride = null }) {
     [cashInDrawer, todaysCreditPayments, todaysSupplierPaid, todaysExpenses]
   );
 
+  // Staff privacy lock: staff only see their own shift closings; owner sees all staff closings
+  const visibleClosings = useMemo(() => {
+    if (!isStaff) return closingsQuery.items;
+    return closingsQuery.items.filter((row) => row.createdBy === profile?.uid);
+  }, [closingsQuery.items, isStaff, profile?.uid]);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setFormError('');
@@ -91,7 +98,7 @@ export function ShiftClosingPage({ profileOverride = null }) {
       setCashInDrawer('');
       setNote('');
       showToast({
-        message: 'تم إغلاق المناوبة وإرسال التقرير الصافي للمالك.',
+        message: 'تم إغلاق المناوبة وإرسال التقرير للمالك.',
         type: 'success',
       });
     } catch (err) {
@@ -144,7 +151,9 @@ export function ShiftClosingPage({ profileOverride = null }) {
           </div>
 
           <div className="rounded-2xl bg-emerald-600 text-white p-3.5">
-            <p className="text-[11px] font-bold text-emerald-100">صافي المناوبة المتوقع</p>
+            <p className="text-[11px] font-bold text-emerald-100">
+              حركة الكريدي والمصاريف اليوم
+            </p>
             <MoneyAmount amount={liveSummary.netShiftBalance} className="text-base text-white mt-1" />
           </div>
         </section>
@@ -220,25 +229,25 @@ export function ShiftClosingPage({ profileOverride = null }) {
         </button>
       </form>
 
-      {/* Previous Shift Closings */}
+      {/* Previous Shift Closings (Privacy-filtered for staff) */}
       <section className="space-y-2.5">
         <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-50">
-          سجل إغلاقات الكيسة السابقة
+          {isStaff ? 'سجل إغلاقات الكيسة الخاصة بك' : 'سجل إغلاقات الكيسة السابقة'}
         </h3>
 
         {closingsQuery.loading && closingsQuery.items.length === 0 ? (
           <CardSkeleton count={2} />
         ) : closingsQuery.error ? (
           <ErrorBanner message={closingsQuery.error} onRetry={closingsQuery.retry} />
-        ) : closingsQuery.items.length === 0 ? (
+        ) : visibleClosings.length === 0 ? (
           <EmptyState
             icon={Calculator}
             title="لا توجد إغلاقات مسجلة"
-            description="بعد إغلاق أول مناوبة سيظهر ملخص الصندوق وصافي اليوم هنا."
+            description="بعد إغلاق أول مناوبة سيظهر ملخص الصندوق وحركة اليوم هنا."
           />
         ) : (
           <ul className="space-y-2.5">
-            {closingsQuery.items.map((row) => {
+            {visibleClosings.map((row) => {
               const cash =
                 typeof row.cashInDrawer === 'number'
                   ? row.cashInDrawer
@@ -259,7 +268,7 @@ export function ShiftClosingPage({ profileOverride = null }) {
                   </div>
                   {typeof row.netShiftBalance === 'number' && (
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      صافي المناوبة: <MoneyAmount amount={row.netShiftBalance} /> • تسديدات:{' '}
+                      حركة الكريدي والمصاريف: <MoneyAmount amount={row.netShiftBalance} /> • تسديدات:{' '}
                       <MoneyAmount amount={row.todaysCreditPayments || 0} /> • مصاريف:{' '}
                       <MoneyAmount amount={row.todaysExpenses || 0} />
                     </p>

@@ -252,7 +252,7 @@ describe('Ticket 3 Strict QA Verification', () => {
     });
   });
 
-  it('ShiftClosingPage computes net shift math accurately and saves closing report', async () => {
+  it('ShiftClosingPage computes net shift math accurately, uses updated label, and restricts history to own closings for staff', async () => {
     const today = new Date();
     mockStore[COLLECTIONS.CREDIT_TRANSACTIONS] = [
       { id: 't1', type: CREDIT_TX_TYPES.PAYMENT, amount: 8000, createdAt: today },
@@ -263,14 +263,25 @@ describe('Ticket 3 Strict QA Verification', () => {
     mockStore[COLLECTIONS.EXPENSES] = [
       { id: 'e1', category: 'خبز', amount: 3000, createdAt: today },
     ];
+    mockStore[COLLECTIONS.SHIFT_CLOSINGS] = [
+      { id: 'sc-1', createdBy: 's1', createdByName: 'أحمد', cashInDrawer: 40000, netShiftBalance: 35000, createdAt: today },
+      { id: 'sc-2', createdBy: 's2', createdByName: 'كريم السري', cashInDrawer: 90000, netShiftBalance: 88000, createdAt: today },
+    ];
 
-    render(
+    const { rerender } = render(
       <Providers>
         <ShiftClosingPage
           profileOverride={{ uid: 's1', name: 'أحمد', role: ROLES.STAFF, active: true }}
         />
       </Providers>
     );
+
+    // Privacy lock: staff s1 sees only own closing (أحمد) and NOT s2 (كريم السري)
+    expect(screen.getByText(/أحمد/)).toBeInTheDocument();
+    expect(screen.queryByText(/كريم السري/)).not.toBeInTheDocument();
+
+    // Renamed label
+    expect(screen.getByText('حركة الكريدي والمصاريف اليوم')).toBeInTheDocument();
 
     // Enter 50,000 دج in drawer -> Net = 50000 + 8000 - 12000 - 3000 = 43,000 دج
     fireEvent.change(screen.getByLabelText(/النقد المعدود في الدرج/), {
@@ -295,6 +306,17 @@ describe('Ticket 3 Strict QA Verification', () => {
         })
       );
     });
+
+    // Owner sees ALL staff closings
+    rerender(
+      <Providers>
+        <ShiftClosingPage
+          profileOverride={{ uid: 'o1', name: 'فؤاد', role: ROLES.OWNER, active: true }}
+        />
+      </Providers>
+    );
+    expect(screen.getByText(/أحمد/)).toBeInTheDocument();
+    expect(screen.getByText(/كريم السري/)).toBeInTheDocument();
   });
 
   it('verifies docs/google-sheets-backup.gs exists and handles all 4 Arabic tabs cleanly', () => {

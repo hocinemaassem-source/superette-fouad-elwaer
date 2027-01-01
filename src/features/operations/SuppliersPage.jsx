@@ -37,6 +37,7 @@ export function SuppliersPage({ profileOverride = null }) {
   const [showForm, setShowForm] = useState(false);
   const [supplierName, setSupplierName] = useState('');
   const [totalAmount, setTotalAmount] = useState('');
+  const [paymentStatus, setPaymentStatus] = useState('credit'); // 'paid' | 'credit'
   const [paidAmount, setPaidAmount] = useState('');
   const [note, setNote] = useState('');
   const [receiptBase64, setReceiptBase64] = useState('');
@@ -61,7 +62,9 @@ export function SuppliersPage({ profileOverride = null }) {
     [invoicesQuery.items]
   );
 
-  const previewRemaining = computeRemainingDebt(totalAmount, paidAmount);
+  const effectivePaidAmount =
+    paymentStatus === 'paid' ? Number(totalAmount) || 0 : paidAmount === '' ? 0 : Number(paidAmount) || 0;
+  const previewRemaining = computeRemainingDebt(totalAmount, effectivePaidAmount);
 
   const handleCaptureClick = async () => {
     setFormError('');
@@ -108,7 +111,7 @@ export function SuppliersPage({ profileOverride = null }) {
       await createSupplierInvoice({
         supplierName,
         totalAmount,
-        paidAmount: paidAmount === '' ? 0 : paidAmount,
+        paidAmount: effectivePaidAmount,
         note,
         receiptBase64,
         profile,
@@ -117,6 +120,7 @@ export function SuppliersPage({ profileOverride = null }) {
       showToast({ message: 'تم تسجيل فاتورة المورد بنجاح.', type: 'success' });
       setSupplierName('');
       setTotalAmount('');
+      setPaymentStatus('credit');
       setPaidAmount('');
       setNote('');
       setReceiptBase64('');
@@ -223,8 +227,39 @@ export function SuppliersPage({ profileOverride = null }) {
             />
           </div>
 
+          <div>
+            <p className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">حالة الدفع</p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPaymentStatus('paid');
+                  setPaidAmount('');
+                }}
+                className={`min-h-[48px] rounded-xl text-xs font-extrabold border transition ${
+                  paymentStatus === 'paid'
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+                }`}
+              >
+                مدفوع
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentStatus('credit')}
+                className={`min-h-[48px] rounded-xl text-xs font-extrabold border transition ${
+                  paymentStatus === 'credit'
+                    ? 'bg-amber-600 text-white border-amber-600'
+                    : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+                }`}
+              >
+                كريدي
+              </button>
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
-            <div>
+            <div className={paymentStatus === 'paid' ? 'col-span-2' : ''}>
               <label
                 htmlFor="supplier-total-input"
                 className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
@@ -245,26 +280,28 @@ export function SuppliersPage({ profileOverride = null }) {
               />
             </div>
 
-            <div>
-              <label
-                htmlFor="supplier-paid-input"
-                className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
-              >
-                المدفوع نقداً ({APP_CONFIG.CURRENCY})
-              </label>
-              <input
-                id="supplier-paid-input"
-                type="number"
-                inputMode="decimal"
-                dir="ltr"
-                min="0"
-                step="any"
-                value={paidAmount}
-                onChange={(e) => setPaidAmount(e.target.value)}
-                placeholder="0"
-                className="w-full min-h-[48px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-left font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-            </div>
+            {paymentStatus === 'credit' && (
+              <div>
+                <label
+                  htmlFor="supplier-paid-input"
+                  className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  المدفوع نقداً ({APP_CONFIG.CURRENCY})
+                </label>
+                <input
+                  id="supplier-paid-input"
+                  type="number"
+                  inputMode="decimal"
+                  dir="ltr"
+                  min="0"
+                  step="any"
+                  value={paidAmount}
+                  onChange={(e) => setPaidAmount(e.target.value)}
+                  placeholder="0"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-left font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            )}
           </div>
 
           <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 px-3.5 py-2.5 flex items-center justify-between text-xs">

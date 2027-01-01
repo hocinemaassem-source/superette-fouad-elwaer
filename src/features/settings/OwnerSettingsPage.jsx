@@ -9,6 +9,8 @@ import {
   X,
   Users,
   CheckCircle2,
+  ChevronDown,
+  Settings2,
 } from 'lucide-react';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../../firebase/config';
@@ -52,6 +54,7 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
   const [savingBackup, setSavingBackup] = useState(false);
   const [testingChannel, setTestingChannel] = useState('');
   const [processingCorrId, setProcessingCorrId] = useState('');
+  const [showAdvancedDev, setShowAdvancedDev] = useState(false);
 
   // Governance live queries
   const correctionsQuery = useFirestoreCollection(COLLECTIONS.CORRECTION_REQUESTS, {
@@ -315,176 +318,240 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
       {/* Section 1: Store Logo & Branding */}
       {section === 'branding' && <BrandingSettingsView />}
 
-      {/* Section 2: Notifications & Google Drive Backup */}
+      {/* Section 2: Notifications & Google Drive Backup (Clean Owner summary + hidden Developer section) */}
       {section === 'integrations' && (
         <div className="space-y-4">
           {loadingConfig ? (
             <CardSkeleton count={2} />
           ) : (
             <>
-              <form
-                onSubmit={handleSaveNotifications}
-                className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 space-y-3.5"
-              >
+              <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 space-y-2">
                 <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-50">
-                  إعدادات الإشعارات الفورية (Telegram & OneSignal)
+                  حالة الإشعارات والنسخ الاحتياطي
                 </h3>
-
-                <div>
-                  <label
-                    htmlFor="tg-token-input"
-                    className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  يتم حفظ جميع البيانات تلقائياً في السحابة مع دعم الإشعارات الفورية والنسخ الاحتياطي
+                  إلى Google Drive عند تفعيل الربط من طرف المطور.
+                </p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <span
+                    className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
+                      telegramBotToken && telegramChatId
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                    }`}
                   >
-                    Telegram Bot Token
-                  </label>
-                  <input
-                    id="tg-token-input"
-                    type="password"
-                    dir="ltr"
-                    value={telegramBotToken}
-                    onChange={(e) => setTelegramBotToken(e.target.value)}
-                    placeholder="123456:ABC-DEF..."
-                    className="w-full min-h-[48px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-left"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="tg-chat-input"
-                    className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
-                  >
-                    Telegram Chat ID
-                  </label>
-                  <input
-                    id="tg-chat-input"
-                    type="text"
-                    dir="ltr"
-                    value={telegramChatId}
-                    onChange={(e) => setTelegramChatId(e.target.value)}
-                    placeholder="123456789"
-                    className="w-full min-h-[48px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-left"
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  disabled={testingChannel === 'telegram'}
-                  onClick={handleTestTelegram}
-                  className="w-full min-h-[48px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold text-xs inline-flex items-center justify-center gap-2"
-                >
-                  <Send className="w-4 h-4 text-emerald-600" />
-                  <span>
-                    {testingChannel === 'telegram' ? 'جاري اختبار Telegram...' : 'اختبار الاتصال (Telegram)'}
+                    Telegram: {telegramBotToken && telegramChatId ? 'مربوط' : 'غير مفعّل'}
                   </span>
-                </button>
-
-                <hr className="border-slate-200 dark:border-slate-800" />
-
-                <div>
-                  <label
-                    htmlFor="os-appid-input"
-                    className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+                  <span
+                    className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
+                      oneSignalAppId && oneSignalRestKey
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                    }`}
                   >
-                    OneSignal App ID
-                  </label>
-                  <input
-                    id="os-appid-input"
-                    type="text"
-                    dir="ltr"
-                    value={oneSignalAppId}
-                    onChange={(e) => setOneSignalAppId(e.target.value)}
-                    placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                    className="w-full min-h-[48px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-left"
-                  />
+                    OneSignal: {oneSignalAppId && oneSignalRestKey ? 'مربوط' : 'غير مفعّل'}
+                  </span>
+                  <span
+                    className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
+                      googleSheetsWebhookUrl
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                    }`}
+                  >
+                    Google Drive: {googleSheetsWebhookUrl ? 'مربوط' : 'غير مفعّل'}
+                  </span>
                 </div>
+              </div>
 
-                <div>
-                  <label
-                    htmlFor="os-key-input"
-                    className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
-                  >
-                    OneSignal REST API Key
-                  </label>
-                  <input
-                    id="os-key-input"
-                    type="password"
-                    dir="ltr"
-                    value={oneSignalRestKey}
-                    onChange={(e) => setOneSignalRestKey(e.target.value)}
-                    placeholder="os_v2_app_..."
-                    className="w-full min-h-[48px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-left"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={testingChannel === 'onesignal'}
-                    onClick={handleTestOneSignal}
-                    className="min-h-[48px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold text-xs inline-flex items-center justify-center gap-1.5"
-                  >
-                    <Send className="w-4 h-4 text-emerald-600" />
-                    <span>اختبار الاتصال</span>
-                  </button>
-
-                  <button
-                    type="submit"
-                    disabled={savingNotif}
-                    className="min-h-[48px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5"
-                  >
-                    <Save className="w-4 h-4" />
-                    <span>{savingNotif ? 'جاري الحفظ...' : 'حفظ الإشعارات'}</span>
-                  </button>
-                </div>
-              </form>
-
-              <form
-                onSubmit={handleSaveBackup}
-                className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 space-y-3.5"
+              {/* Collapsible Advanced Developer Section (hidden by default) */}
+              <button
+                type="button"
+                aria-expanded={showAdvancedDev}
+                onClick={() => setShowAdvancedDev((prev) => !prev)}
+                className="w-full min-h-[52px] px-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 text-start transition"
               >
-                <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-50">
-                  النسخ الاحتياطي التلقائي (Google Sheets / Drive)
-                </h3>
+                <span className="inline-flex items-center gap-2 text-sm font-extrabold text-slate-800 dark:text-slate-100">
+                  <Settings2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
+                  <span>إعدادات الربط المتقدمة (للمطور)</span>
+                </span>
+                <ChevronDown
+                  className={`w-5 h-5 text-slate-400 transition-transform ${
+                    showAdvancedDev ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
 
-                <div>
-                  <label
-                    htmlFor="sheets-webhook-input"
-                    className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+              {showAdvancedDev && (
+                <div className="space-y-4">
+                  <form
+                    onSubmit={handleSaveNotifications}
+                    className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 space-y-3.5"
                   >
-                    رابط Google Apps Script Webhook
-                  </label>
-                  <input
-                    id="sheets-webhook-input"
-                    type="url"
-                    dir="ltr"
-                    value={googleSheetsWebhookUrl}
-                    onChange={(e) => setGoogleSheetsWebhookUrl(e.target.value)}
-                    placeholder="https://script.google.com/macros/s/.../exec"
-                    className="w-full min-h-[48px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-left"
-                  />
+                    <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-50">
+                      إعدادات الإشعارات الفورية (Telegram & OneSignal)
+                    </h3>
+
+                    <div>
+                      <label
+                        htmlFor="tg-token-input"
+                        className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        Telegram Bot Token
+                      </label>
+                      <input
+                        id="tg-token-input"
+                        type="password"
+                        dir="ltr"
+                        value={telegramBotToken}
+                        onChange={(e) => setTelegramBotToken(e.target.value)}
+                        placeholder="123456:ABC-DEF..."
+                        className="w-full min-h-[48px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-left"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="tg-chat-input"
+                        className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        Telegram Chat ID
+                      </label>
+                      <input
+                        id="tg-chat-input"
+                        type="text"
+                        dir="ltr"
+                        value={telegramChatId}
+                        onChange={(e) => setTelegramChatId(e.target.value)}
+                        placeholder="123456789"
+                        className="w-full min-h-[48px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-left"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={testingChannel === 'telegram'}
+                      onClick={handleTestTelegram}
+                      className="w-full min-h-[48px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold text-xs inline-flex items-center justify-center gap-2"
+                    >
+                      <Send className="w-4 h-4 text-emerald-600" />
+                      <span>
+                        {testingChannel === 'telegram'
+                          ? 'جاري اختبار Telegram...'
+                          : 'اختبار الاتصال (Telegram)'}
+                      </span>
+                    </button>
+
+                    <hr className="border-slate-200 dark:border-slate-800" />
+
+                    <div>
+                      <label
+                        htmlFor="os-appid-input"
+                        className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        OneSignal App ID
+                      </label>
+                      <input
+                        id="os-appid-input"
+                        type="text"
+                        dir="ltr"
+                        value={oneSignalAppId}
+                        onChange={(e) => setOneSignalAppId(e.target.value)}
+                        placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                        className="w-full min-h-[48px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-left"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="os-key-input"
+                        className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        OneSignal REST API Key
+                      </label>
+                      <input
+                        id="os-key-input"
+                        type="password"
+                        dir="ltr"
+                        value={oneSignalRestKey}
+                        onChange={(e) => setOneSignalRestKey(e.target.value)}
+                        placeholder="os_v2_app_..."
+                        className="w-full min-h-[48px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-left"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={testingChannel === 'onesignal'}
+                        onClick={handleTestOneSignal}
+                        className="min-h-[48px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold text-xs inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Send className="w-4 h-4 text-emerald-600" />
+                        <span>اختبار الاتصال</span>
+                      </button>
+
+                      <button
+                        type="submit"
+                        disabled={savingNotif}
+                        className="min-h-[48px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Save className="w-4 h-4" />
+                        <span>{savingNotif ? 'جاري الحفظ...' : 'حفظ الإشعارات'}</span>
+                      </button>
+                    </div>
+                  </form>
+
+                  <form
+                    onSubmit={handleSaveBackup}
+                    className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 space-y-3.5"
+                  >
+                    <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-50">
+                      النسخ الاحتياطي التلقائي (Google Sheets / Drive)
+                    </h3>
+
+                    <div>
+                      <label
+                        htmlFor="sheets-webhook-input"
+                        className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        رابط Google Apps Script Webhook
+                      </label>
+                      <input
+                        id="sheets-webhook-input"
+                        type="url"
+                        dir="ltr"
+                        value={googleSheetsWebhookUrl}
+                        onChange={(e) => setGoogleSheetsWebhookUrl(e.target.value)}
+                        placeholder="https://script.google.com/macros/s/.../exec"
+                        className="w-full min-h-[48px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-left"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={testingChannel === 'sheets'}
+                        onClick={handleTestSheets}
+                        className="min-h-[48px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold text-xs inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Send className="w-4 h-4 text-emerald-600" />
+                        <span>اختبار الاتصال</span>
+                      </button>
+
+                      <button
+                        type="submit"
+                        disabled={savingBackup}
+                        className="min-h-[48px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Save className="w-4 h-4" />
+                        <span>{savingBackup ? 'جاري الحفظ...' : 'حفظ الرابط'}</span>
+                      </button>
+                    </div>
+                  </form>
                 </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={testingChannel === 'sheets'}
-                    onClick={handleTestSheets}
-                    className="min-h-[48px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold text-xs inline-flex items-center justify-center gap-1.5"
-                  >
-                    <Send className="w-4 h-4 text-emerald-600" />
-                    <span>اختبار الاتصال</span>
-                  </button>
-
-                  <button
-                    type="submit"
-                    disabled={savingBackup}
-                    className="min-h-[48px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5"
-                  >
-                    <Save className="w-4 h-4" />
-                    <span>{savingBackup ? 'جاري الحفظ...' : 'حفظ الرابط'}</span>
-                  </button>
-                </div>
-              </form>
+              )}
             </>
           )}
         </div>

@@ -6,7 +6,6 @@ import {
   History,
   Wallet,
   Banknote,
-  Shield,
   CalendarClock,
   AlertTriangle,
 } from 'lucide-react';
@@ -22,13 +21,11 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useBranding } from '../../context/BrandingContext';
 import { useFirestoreCollection } from '../../hooks/useFirestoreCollection';
-import { useToast } from '../../components/ui/ToastContext';
 import { CardSkeleton, StatSkeleton } from '../../components/ui/LoadingSkeleton';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
 import { MoneyAmount, PhoneNumber } from '../../components/ui/LtrValue';
 import { syncOwnerDueDateReminders } from '../../services/localNotifications';
-import { updateCreditSettings } from './creditService';
 import {
   buildWhatsAppReminderUrl,
   getCreditLimitStatus,
@@ -53,7 +50,6 @@ export function CreditLedgerPage({ profileOverride = null }) {
   const isOwner = profile?.role === ROLES.OWNER;
 
   const { storeName } = useBranding();
-  const { showToast } = useToast();
 
   const customersQuery = useFirestoreCollection(COLLECTIONS.CUSTOMERS, {
     maxItems: 200,
@@ -68,7 +64,6 @@ export function CreditLedgerPage({ profileOverride = null }) {
     strictLimit: false,
     defaultCreditLimit: APP_CONFIG.DEFAULT_CREDIT_LIMIT,
   });
-  const [updatingStrict, setUpdatingStrict] = useState(false);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [activeFilter, setActiveFilter] = useState('all');
@@ -150,27 +145,6 @@ export function CreditLedgerPage({ profileOverride = null }) {
     });
   }, [customersQuery.items, searchTerm, activeFilter]);
 
-  const handleToggleStrictLimit = async () => {
-    setUpdatingStrict(true);
-    try {
-      const nextValue = !creditSettings.strictLimit;
-      await updateCreditSettings({
-        strictLimit: nextValue,
-        defaultCreditLimit: creditSettings.defaultCreditLimit,
-      });
-      showToast({
-        message: nextValue
-          ? 'تم تفعيل السقف الصارم للموظفين.'
-          : 'تم إلغاء السقف الصارم (وضع التحذير فقط).',
-        type: 'success',
-      });
-    } catch (err) {
-      showToast({ message: err.message || 'تعذّر تحديث إعداد السقف الصارم.', type: 'error' });
-    } finally {
-      setUpdatingStrict(false);
-    }
-  };
-
   const isLoading = customersQuery.loading && customersQuery.items.length === 0;
   const activeError = customersQuery.error || txQuery.error;
 
@@ -203,40 +177,6 @@ export function CreditLedgerPage({ profileOverride = null }) {
             </div>
           </div>
         </section>
-      )}
-
-      {/* Owner Strict Limit Toggle */}
-      {isOwner && (
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-4 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Shield className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <div className="min-w-0">
-              <p className="text-xs font-extrabold text-slate-900 dark:text-slate-100">
-                السقف الصارم للكريدي
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                {creditSettings.strictLimit
-                  ? 'مفعّل: يمنع الموظف من تجاوز سقف الزبون'
-                  : 'غير مفعّل: يظهر تحذير للموظف عند التجاوز'}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            role="switch"
-            aria-checked={creditSettings.strictLimit}
-            disabled={updatingStrict}
-            onClick={handleToggleStrictLimit}
-            className={`min-h-[48px] px-3.5 rounded-xl text-xs font-extrabold transition shrink-0 ${
-              creditSettings.strictLimit
-                ? 'bg-rose-600 text-white'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
-            }`}
-          >
-            {creditSettings.strictLimit ? 'مفعّل' : 'تفعيل'}
-          </button>
-        </div>
       )}
 
       {/* Search + Add Customer */}

@@ -151,9 +151,18 @@ describe('Ticket 4 Strict QA & APK Readiness Audit', () => {
     // Logo section renders StoreLogo & store name input
     expect(screen.getByLabelText('اسم السوبيرات')).toBeInTheDocument();
 
-    // Switch to Integrations (Telegram, OneSignal, Google Sheets + Test buttons)
+    // Switch to Integrations: wait for loading to settle, developer fields must be hidden by default
     fireEvent.click(screen.getByRole('button', { name: /الإشعارات وDrive/ }));
-    expect(await screen.findByLabelText('Telegram Bot Token')).toBeInTheDocument();
+    const advancedBtn = await screen.findByRole('button', {
+      name: /إعدادات الربط المتقدمة \(للمطور\)/,
+    });
+    expect(screen.queryByLabelText('Telegram Bot Token')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('OneSignal App ID')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('رابط Google Apps Script Webhook')).not.toBeInTheDocument();
+
+    // Expand collapsed developer section -> fields & Test buttons appear
+    fireEvent.click(advancedBtn);
+    expect(screen.getByLabelText('Telegram Bot Token')).toBeInTheDocument();
     expect(screen.getByLabelText('OneSignal App ID')).toBeInTheDocument();
     expect(screen.getByLabelText('رابط Google Apps Script Webhook')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /اختبار الاتصال \(Telegram\)/ })).toBeInTheDocument();

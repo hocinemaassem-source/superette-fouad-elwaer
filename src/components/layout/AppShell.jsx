@@ -141,7 +141,7 @@ export function AppShell({ profileOverride = null }) {
           </>
         ) : (
           <>
-            {activeTab === 'quick_add' && <StaffQuickAddView />}
+            {activeTab === 'quick_add' && <StaffQuickAddView profileOverride={profile} />}
             {activeTab === 'credits' && <CreditLedgerPage profileOverride={profile} />}
             {activeTab === 'expenses' && <ExpensesPage profileOverride={profile} />}
             {activeTab === 'shift' && <ShiftClosingPage profileOverride={profile} />}
