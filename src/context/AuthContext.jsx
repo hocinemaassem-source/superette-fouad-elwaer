@@ -24,14 +24,18 @@ const AuthContext = createContext({
 });
 
 export function mapAuthErrorToArabic(error) {
-  const code = error?.code || '';
+  const code = String(error?.code || '').trim();
   switch (code) {
     case 'auth/invalid-email':
       return 'صيغة البريد الإلكتروني غير صحيحة.';
     case 'auth/invalid-credential':
-    case 'auth/user-not-found':
-    case 'auth/wrong-password':
       return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
+    case 'auth/user-not-found':
+      return 'لا يوجد حساب مسجّل بهذا البريد الإلكتروني.';
+    case 'auth/wrong-password':
+      return 'كلمة المرور غير صحيحة.';
+    case 'auth/user-disabled':
+      return 'تم تعطيل هذا الحساب. يرجى التواصل مع المالك.';
     case 'auth/email-already-in-use':
       return 'هذا البريد الإلكتروني مستخدم بالفعل.';
     case 'auth/weak-password':
@@ -41,9 +45,14 @@ export function mapAuthErrorToArabic(error) {
     case 'auth/network-request-failed':
       return 'تعذّر الاتصال بالخادم، يرجى التحقق من شبكة الإنترنت.';
     case 'permission-denied':
+    case 'auth/permission-denied':
       return 'ليس لديك صلاحية تنفيذ هذه العملية.';
-    default:
-      return error?.message || 'حدث خطأ غير متوقع أثناء المصادقة.';
+    case 'auth/operation-not-allowed':
+      return 'تسجيل الدخول بالبريد الإلكتروني غير مفعّل في إعدادات Firebase.';
+    default: {
+      const baseMsg = error?.message || 'حدث خطأ غير متوقع أثناء المصادقة.';
+      return code ? `${baseMsg} (${code})` : baseMsg;
+    }
   }
 }
 

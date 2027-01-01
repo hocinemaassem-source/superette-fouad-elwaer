@@ -44,10 +44,17 @@ export function useFirestoreCollection(
     const unsubscribe = onSnapshot(
       q,
       (snapshot) => {
-        const docs = snapshot.docs.map((docSnap) => ({
-          id: docSnap.id,
-          ...docSnap.data(),
-        }));
+        const docs = snapshot.docs.map((docSnap) => {
+          const data = docSnap.data({ serverTimestamps: 'estimate' });
+          const createdAt =
+            data.createdAt ??
+            ('createdAt' in data && docSnap.metadata?.hasPendingWrites ? new Date() : null);
+          return {
+            id: docSnap.id,
+            ...data,
+            ...(createdAt !== null ? { createdAt } : {}),
+          };
+        });
         setItems(docs);
         setLoading(false);
         setError('');

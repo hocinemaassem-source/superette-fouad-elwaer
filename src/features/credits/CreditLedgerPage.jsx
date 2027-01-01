@@ -325,12 +325,14 @@ export function CreditLedgerPage({ profileOverride = null }) {
             const dueFlag = isDueTodayOrOverdue(customer.nextDueDate, balance);
             const latestTx = latestTxByCustomer.get(customer.id);
             const attributionRecord = getRecordAuthorName(latestTx) ? latestTx : customer;
+            const customerTxs = txQuery.items.filter((tx) => tx.customerId === customer.id);
             const waUrl = buildWhatsAppReminderUrl({
               phone: customer.phone,
               fullName: customer.fullName || customer.customerName,
               currentBalance: balance,
               nextDueDate: customer.nextDueDate,
               storeName,
+              transactions: customerTxs,
             });
 
             return (

@@ -10,7 +10,7 @@ import { triggerLightHaptic } from '../../services/nativeBridge';
 import { CardSkeleton, StatSkeleton } from '../../components/ui/LoadingSkeleton';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
-import { MoneyAmount } from '../../components/ui/LtrValue';
+import { MoneyAmount, OperationDateTime } from '../../components/ui/LtrValue';
 import { SearchDateFilterBar } from '../../components/ui/SearchDateFilterBar';
 import { StaffAttributionBadge } from '../../components/ui/StaffAttributionBadge';
 import { getRecordAuthorName, matchesDateRange } from '../../utils/listFilters';
@@ -493,7 +493,13 @@ export function SuppliersPage({ profileOverride = null }) {
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                       {inv.note || 'فاتورة مورد'}
                     </p>
-                    <StaffAttributionBadge record={inv} isOwner={isOwner} className="mt-1.5" />
+                    <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                      <StaffAttributionBadge record={inv} isOwner={isOwner} />
+                      <OperationDateTime
+                        value={inv.createdAt}
+                        className="text-[11px] text-slate-400 dark:text-slate-500"
+                      />
+                    </div>
                   </div>
 
                   <div className="text-end shrink-0">

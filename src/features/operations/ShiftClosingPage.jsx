@@ -10,7 +10,7 @@ import { triggerLightHaptic } from '../../services/nativeBridge';
 import { CardSkeleton, StatSkeleton } from '../../components/ui/LoadingSkeleton';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
-import { MoneyAmount } from '../../components/ui/LtrValue';
+import { MoneyAmount, OperationDateTime } from '../../components/ui/LtrValue';
 import { sumTodaysPayments } from '../credits/creditUtils';
 import { createShiftClosing } from './operationsService';
 import {
@@ -262,12 +262,18 @@ export function ShiftClosingPage({ profileOverride = null }) {
                   className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 space-y-1.5"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <p className="font-extrabold text-sm text-slate-900 dark:text-slate-100">
-                      {row.createdByName || 'إغلاق مناوبة'}
-                    </p>
+                    <div className="min-w-0">
+                      <p className="font-extrabold text-sm text-slate-900 dark:text-slate-100">
+                        {row.createdByName || 'إغلاق مناوبة'}
+                      </p>
+                      <OperationDateTime
+                        value={row.createdAt}
+                        className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5"
+                      />
+                    </div>
                     <MoneyAmount
                       amount={cash}
-                      className="text-sm text-emerald-700 dark:text-emerald-400"
+                      className="text-sm text-emerald-700 dark:text-emerald-400 shrink-0"
                     />
                   </div>
                   {typeof row.netShiftBalance === 'number' && (

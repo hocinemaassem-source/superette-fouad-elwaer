@@ -14,7 +14,7 @@ import { useToast } from '../../components/ui/ToastContext';
 import { CardSkeleton, StatSkeleton } from '../../components/ui/LoadingSkeleton';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
-import { MoneyAmount } from '../../components/ui/LtrValue';
+import { MoneyAmount, OperationDateTime } from '../../components/ui/LtrValue';
 import { sumTotalCredits } from '../credits/creditUtils';
 import { sumRemainingSupplierDebt, sumTodaysExpenses } from '../operations/operationsUtils';
 import { exportReportToCsv } from '../../services/exportCsv';
@@ -341,10 +341,16 @@ export function OwnerDashboardPage({ onNavigate }) {
                       {entry.title}
                     </p>
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-1">
-                    العامل: {entry.staffName}
-                    {entry.note ? ` • ${entry.note}` : ''}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2 mt-1">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      العامل: {entry.staffName}
+                      {entry.note ? ` • ${entry.note}` : ''}
+                    </p>
+                    <OperationDateTime
+                      value={entry.date}
+                      className="text-[11px] text-slate-400 dark:text-slate-500"
+                    />
+                  </div>
                 </div>
 
                 <MoneyAmount

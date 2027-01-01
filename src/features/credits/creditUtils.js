@@ -1,4 +1,5 @@
 import { APP_CONFIG, CREDIT_TX_TYPES, formatAmount } from '../../config/appConfig';
+import { formatOperationDateTime, toDateSafe } from '../../utils/dateTime';
 
 const ALGERIAN_MOBILE_REGEX = /^0[567]\d{8}$/;
 
@@ -32,7 +33,8 @@ export function toWhatsApp213(raw) {
 }
 
 /**
- * Builds a polite Arabic WhatsApp reminder URL for a customer's credit balance.
+ * Builds a polite Arabic WhatsApp reminder/statement URL for a customer's credit balance.
+ * When `transactions` are supplied, appends the latest 5 entries formatted with `DD/MM/YYYY • HH:mm`.
  */
 export function buildWhatsAppReminderUrl({
   phone,
@@ -40,6 +42,7 @@ export function buildWhatsAppReminderUrl({
   currentBalance,
   nextDueDate,
   storeName = APP_CONFIG.APP_NAME,
+  transactions = [],
 }) {
   const internationalPhone = toWhatsApp213(phone);
   const formattedDebt = `${formatAmount(currentBalance)} ${APP_CONFIG.CURRENCY}`;
@@ -47,9 +50,23 @@ export function buildWhatsAppReminderUrl({
     ? `\nتاريخ الاستحقاق المحدد: ${nextDueDate}`
     : '';
 
+  const recentTxs = Array.isArray(transactions) ? transactions.slice(0, 5) : [];
+  const statementBlock =
+    recentTxs.length > 0
+      ? `\nآخر العمليات:\n` +
+        recentTxs
+          .map((tx, idx) => {
+            const isPayment = tx.type === CREDIT_TX_TYPES.PAYMENT || tx.type === 'payment';
+            const typeLabel = isPayment ? 'تسديد' : 'دين';
+            const dtStr = formatOperationDateTime(tx.createdAt) || '—';
+            return `${idx + 1}. ${dtStr} | ${typeLabel}: ${formatAmount(tx.amount)} ${APP_CONFIG.CURRENCY}`;
+          })
+          .join('\n')
+      : '';
+
   const message =
     `السلام عليكم ${fullName || 'زبوننا الكريم'}،\n` +
-    `تذكير لطيف من ${storeName} بخصوص رصيد الكريدي الحالي لديكم: ${formattedDebt}.${dueLine}\n` +
+    `تذكير لطيف من ${storeName} بخصوص رصيد الكريدي الحالي لديكم: ${formattedDebt}.${dueLine}${statementBlock}\n` +
     `نشكركم على ثقتكم وتعاملكم معنا.`;
 
   return `https://wa.me/${internationalPhone}?text=${encodeURIComponent(message)}`;
@@ -117,16 +134,7 @@ export function isDueTodayOrOverdue(nextDueDate, currentBalance, referenceDate =
   return String(nextDueDate).slice(0, 10) <= todayIso;
 }
 
-/**
- * Extracts a JS Date from a Firestore Timestamp, Date, or ISO string.
- */
-export function toDateSafe(value) {
-  if (!value) return null;
-  if (typeof value.toDate === 'function') return value.toDate();
-  if (value instanceof Date) return value;
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-}
+export { toDateSafe };
 
 /**
  * Sums total positive customer balances across all customers.

@@ -55,9 +55,9 @@ export function LoginScreen() {
   const activeError = formError || authError;
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col justify-between px-4 pt-safe pb-safe">
+    <div className="min-h-[100dvh] bg-slate-50 dark:bg-slate-950 flex flex-col overflow-y-auto px-4 pt-safe-screen pb-safe">
       {/* Top Bar with Theme Toggle */}
-      <header className="w-full max-w-md mx-auto flex items-center justify-between py-2">
+      <header className="w-full max-w-md mx-auto flex items-center justify-between py-2 shrink-0">
         <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">
           <ShieldCheck className="w-4 h-4" aria-hidden="true" />
           <span>نظام محمي بالصلاحيات</span>
@@ -74,7 +74,7 @@ export function LoginScreen() {
       </header>
 
       {/* Main Auth Card (Sign-in only — public self-registration disabled) */}
-      <main className="w-full max-w-md mx-auto my-auto py-6">
+      <main className="w-full max-w-md mx-auto flex-1 flex flex-col justify-center py-6">
         <div className="flex flex-col items-center text-center mb-6">
           <StoreLogo size="lg" />
           <h1 className="mt-4 text-2xl font-extrabold text-slate-900 dark:text-slate-50">

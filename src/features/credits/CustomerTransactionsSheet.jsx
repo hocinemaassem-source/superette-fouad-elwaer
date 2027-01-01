@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { X, Flag, MessageCircle, Lock, Send } from 'lucide-react';
 import { CREDIT_TX_TYPES, ROLES } from '../../config/appConfig';
-import { MoneyAmount, PhoneNumber } from '../../components/ui/LtrValue';
+import { MoneyAmount, OperationDateTime, PhoneNumber } from '../../components/ui/LtrValue';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { StaffAttributionBadge } from '../../components/ui/StaffAttributionBadge';
 import { useToast } from '../../components/ui/ToastContext';
@@ -9,7 +9,7 @@ import { useBranding } from '../../context/BrandingContext';
 import { useSubmitLock } from '../../hooks/useSubmitLock';
 import { triggerLightHaptic } from '../../services/nativeBridge';
 import { submitCorrectionRequest } from './creditService';
-import { buildWhatsAppReminderUrl, toDateSafe } from './creditUtils';
+import { buildWhatsAppReminderUrl } from './creditUtils';
 
 export function CustomerTransactionsSheet({
   open,
@@ -35,6 +35,7 @@ export function CustomerTransactionsSheet({
     currentBalance: customer.currentBalance || 0,
     nextDueDate: customer.nextDueDate,
     storeName,
+    transactions: customerTxs,
   });
 
   const handleSendCorrection = async (e, txId) => {
@@ -125,14 +126,6 @@ export function CustomerTransactionsSheet({
           ) : (
             customerTxs.map((tx) => {
               const isPayment = tx.type === CREDIT_TX_TYPES.PAYMENT || tx.type === 'payment';
-              const dt = toDateSafe(tx.createdAt);
-              const dateLabel = dt
-                ? dt.toLocaleDateString('ar-DZ', {
-                    day: '2-digit',
-                    month: '2-digit',
-                    year: 'numeric',
-                  })
-                : '';
 
               return (
                 <div
@@ -155,11 +148,10 @@ export function CustomerTransactionsSheet({
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5 mt-1">
                         <StaffAttributionBadge record={tx} isOwner={isOwner} />
-                        {dateLabel && (
-                          <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                            {dateLabel}
-                          </span>
-                        )}
+                        <OperationDateTime
+                          value={tx.createdAt}
+                          className="text-[11px] text-slate-400 dark:text-slate-500"
+                        />
                       </div>
                     </div>
 
