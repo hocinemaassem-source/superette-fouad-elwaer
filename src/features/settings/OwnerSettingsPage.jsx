@@ -201,7 +201,9 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
   };
 
   const handleTestOneSignal = async () => {
-    if (!oneSignalAppId.trim() || !oneSignalRestKey.trim()) {
+    const cleanAppId = oneSignalAppId.trim();
+    const cleanRestKey = oneSignalRestKey.trim();
+    if (!cleanAppId || !cleanRestKey) {
       showToast({ message: 'أدخل OneSignal App ID و REST Key أولاً.', type: 'error' });
       return;
     }
@@ -216,16 +218,33 @@ export function OwnerSettingsPage({ initialSection = 'branding' }) {
         },
         {
           settingsOverride: {
-            oneSignalAppId: oneSignalAppId.trim(),
-            oneSignalRestKey: oneSignalRestKey.trim(),
+            oneSignalAppId: cleanAppId,
+            oneSignalRestKey: cleanRestKey,
           },
         }
       );
-      const osResult = res.results?.[1]?.value;
+      const osEntry = res.results?.[1];
+      const osResult = osEntry?.status === 'fulfilled' ? osEntry.value : null;
       if (osResult?.ok) {
-        showToast({ message: 'نجح اختبار OneSignal!', type: 'success' });
+        if (osResult.noSubscribedPlayers) {
+          showToast({
+            message: 'تم التحقق من المفاتيح بنجاح (لا يوجد أجهزة مشتركة بعد)',
+            type: 'success',
+          });
+        } else {
+          showToast({ message: 'نجح اختبار OneSignal!', type: 'success' });
+        }
       } else {
-        showToast({ message: 'فشل اختبار OneSignal. تحقق من المفاتيح.', type: 'error' });
+        const statusPart = osResult?.status ? `كود ${osResult.status}` : 'خطأ شبكة';
+        const reasonPart =
+          osResult?.errorMessage ||
+          osEntry?.reason?.message ||
+          'تعذّر الاتصال بخادم OneSignal';
+        showToast({
+          message: `فشل اختبار OneSignal (${statusPart}): ${reasonPart}`,
+          type: 'error',
+          duration: 6000,
+        });
       }
     } finally {
       setTestingChannel('');

@@ -153,4 +153,54 @@ describe('Ticket 3 — Daily Store Operations, Dual Notifier & Google Sheets Bac
     const sample = 'data:image/jpeg;base64,' + 'A'.repeat(4000);
     expect(estimateDataUrlBytes(sample)).toBe(3000);
   });
+
+  it('uses Key for os_v2_ OneSignal keys, Basic for legacy keys, trims inputs, and parses 200 no-subscribers & 401 errors', async () => {
+    const { buildOneSignalAuthHeader, sendOneSignalPush } = await import('../services/notifier');
+
+    expect(buildOneSignalAuthHeader('  os_v2_app_abc123  ')).toBe('Key os_v2_app_abc123');
+    expect(buildOneSignalAuthHeader('  legacy_rest_key_xyz  ')).toBe('Basic legacy_rest_key_xyz');
+
+    // 200 with "All included players are not subscribed" -> ok: true, noSubscribedPlayers: true
+    const noSubsFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ id: '', errors: ['All included players are not subscribed'] }),
+    });
+    const noSubsRes = await sendOneSignalPush({
+      appId: '  app-uuid-1  ',
+      restKey: '  os_v2_app_key1  ',
+      title: 'اختبار',
+      body: 'تجربة',
+      fetchImpl: noSubsFetch,
+    });
+    expect(noSubsFetch).toHaveBeenCalledWith(
+      'https://api.onesignal.com/notifications',
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: 'Key os_v2_app_key1',
+        }),
+      })
+    );
+    expect(JSON.parse(noSubsFetch.mock.calls[0][1].body).app_id).toBe('app-uuid-1');
+    expect(noSubsRes.ok).toBe(true);
+    expect(noSubsRes.noSubscribedPlayers).toBe(true);
+
+    // 401 real error -> ok: false, status: 401, actual OneSignal error message preserved
+    const authErrFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      text: async () => JSON.stringify({ errors: ['Access denied. Please include an Authorization header.'] }),
+    });
+    const errRes = await sendOneSignalPush({
+      appId: 'app-uuid-1',
+      restKey: 'bad_legacy_key',
+      title: 'اختبار',
+      body: 'تجربة',
+      fetchImpl: authErrFetch,
+    });
+    expect(authErrFetch.mock.calls[0][1].headers.Authorization).toBe('Basic bad_legacy_key');
+    expect(errRes.ok).toBe(false);
+    expect(errRes.status).toBe(401);
+    expect(errRes.errorMessage).toContain('Access denied');
+  });
 });
